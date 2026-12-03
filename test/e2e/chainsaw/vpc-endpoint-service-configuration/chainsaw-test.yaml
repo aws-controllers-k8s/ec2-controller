@@ -23,7 +23,7 @@ kind: Test
 metadata:
   name: vpc-endpoint-service-configuration
 spec:
-  description: 'VPCEndpointServiceConfiguration lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'VPCEndpointServiceConfiguration lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -88,12 +88,12 @@ spec:
               export AZ_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ_B" '{data: {AZ_B: $v}}')" >/dev/null
 
-              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
+              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
               [ -n "$SUBNET_A" ] || { echo "value SUBNET_A: command printed nothing" >&2; exit 1; }
               export SUBNET_A
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_A" '{data: {SUBNET_A: $v}}')" >/dev/null
 
-              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|02::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
+              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[2])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
               [ -n "$SUBNET_B" ] || { echo "value SUBNET_B: command printed nothing" >&2; exit 1; }
               export SUBNET_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_B" '{data: {SUBNET_B: $v}}')" >/dev/null
@@ -532,12 +532,12 @@ spec:
               export AZ_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ_B" '{data: {AZ_B: $v}}')" >/dev/null
 
-              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
+              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
               [ -n "$SUBNET_A" ] || { echo "value SUBNET_A: command printed nothing" >&2; exit 1; }
               export SUBNET_A
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_A" '{data: {SUBNET_A: $v}}')" >/dev/null
 
-              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|02::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
+              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[2])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
               [ -n "$SUBNET_B" ] || { echo "value SUBNET_B: command printed nothing" >&2; exit 1; }
               export SUBNET_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_B" '{data: {SUBNET_B: $v}}')" >/dev/null
@@ -737,12 +737,12 @@ spec:
               export AZ_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ_B" '{data: {AZ_B: $v}}')" >/dev/null
 
-              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
+              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
               [ -n "$SUBNET_A" ] || { echo "value SUBNET_A: command printed nothing" >&2; exit 1; }
               export SUBNET_A
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_A" '{data: {SUBNET_A: $v}}')" >/dev/null
 
-              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|02::/64|'\'')" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
+              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[2])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
               [ -n "$SUBNET_B" ] || { echo "value SUBNET_B: command printed nothing" >&2; exit 1; }
               export SUBNET_B
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_B" '{data: {SUBNET_B: $v}}')" >/dev/null

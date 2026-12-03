@@ -31,7 +31,7 @@ kind: Test
 metadata:
   name: capacity-reservation
 spec:
-  description: 'CapacityReservation lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'CapacityReservation lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -61,7 +61,7 @@ spec:
               export AZ
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ" '{data: {AZ: $v}}')" >/dev/null
 
-              END_DATE=$(sh -euc 'date -u -d @$(($(date +%s) + 86400)) +%Y-%m-%dT%H:%M:%SZ') || { echo "value END_DATE: command failed" >&2; exit 1; }
+              END_DATE=$(sh -euc 'jq -nr '\''now + 86400 | todate'\''') || { echo "value END_DATE: command failed" >&2; exit 1; }
               [ -n "$END_DATE" ] || { echo "value END_DATE: command printed nothing" >&2; exit 1; }
               export END_DATE
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$END_DATE" '{data: {END_DATE: $v}}')" >/dev/null
@@ -264,7 +264,7 @@ spec:
               export AZ
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ" '{data: {AZ: $v}}')" >/dev/null
 
-              END_DATE=$(sh -euc 'date -u -d @$(($(date +%s) + 86400)) +%Y-%m-%dT%H:%M:%SZ') || { echo "value END_DATE: command failed" >&2; exit 1; }
+              END_DATE=$(sh -euc 'jq -nr '\''now + 86400 | todate'\''') || { echo "value END_DATE: command failed" >&2; exit 1; }
               [ -n "$END_DATE" ] || { echo "value END_DATE: command printed nothing" >&2; exit 1; }
               export END_DATE
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$END_DATE" '{data: {END_DATE: $v}}')" >/dev/null

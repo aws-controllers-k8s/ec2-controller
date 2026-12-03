@@ -1,6 +1,3 @@
-# Pending: rename to inputs.yaml once ack-generate chainsaw honors
-# is_primary_key for list reads (AllocationId, for DescribeAddresses
-# --allocation-ids). Until then, generation fails on this resource and stops.
 # Values for the generated ElasticIPAddress test that its model can't supply.
 # As in test/e2e/tests/test_elastic_ip_address.py. Only tags can be updated;
 # the controller's update changes nothing else.

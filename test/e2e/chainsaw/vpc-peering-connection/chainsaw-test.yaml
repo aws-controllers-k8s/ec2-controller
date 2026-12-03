@@ -24,7 +24,7 @@ kind: Test
 metadata:
   name: vpc-peering-connection
 spec:
-  description: 'VPCPeeringConnection lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'VPCPeeringConnection lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))

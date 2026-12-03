@@ -13,14 +13,13 @@
 #   - transitGatewayID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 # Notes:
-#   - neither the generator config, the API model's waiters nor the inputs give a not-found error code, a deleted waiter or a deleted query, so deletion isn't checked in AWS
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
   name: transit-gateway-vpc-attachment
 spec:
-  description: 'TransitGatewayVPCAttachment lifecycle: create, try to change each immutable field, apply each update, delete. Skipped: a modify empties the CR''s tags, so the next reconcile deletes them in AWS (aws-controllers-k8s/community#3168)'
+  description: 'TransitGatewayVPCAttachment lifecycle: create, apply each update, delete. Skipped: a modify empties the CR''s tags, so the next reconcile deletes them in AWS (aws-controllers-k8s/community#3168)'
   skip: true
   bindings:
     - name: suffix
@@ -183,12 +182,16 @@ spec:
             kind: TransitGatewayVPCAttachment
             name: ($name)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: TransitGatewayVPCAttachment
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-transit-gateway-vpc-attachments --transit-gateway-attachment-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: TransitGatewayVpcAttachments[0].State == 'deleted'
 ---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -323,9 +326,13 @@ spec:
                   transitGatewayID: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'TransitGateway', $namespace, 'tgwa-tgw').status.transitGatewayID)
                   vpcID: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'tgwa-vpc').status.vpcID)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: TransitGatewayVPCAttachment
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-transit-gateway-vpc-attachments --transit-gateway-attachment-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: TransitGatewayVpcAttachments[0].State == 'deleted'

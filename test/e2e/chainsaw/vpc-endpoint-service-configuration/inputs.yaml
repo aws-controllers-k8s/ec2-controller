@@ -53,7 +53,7 @@ values:
   command: >-
     aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A
     --cidr-block 10.0.1.0/24
-    --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|01::/64|')"
+    --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[1])")"
     --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]"
     --query Subnet.SubnetId --output text
   cleanup: >-
@@ -65,7 +65,7 @@ values:
   command: >-
     aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B
     --cidr-block 10.0.2.0/24
-    --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|02::/64|')"
+    --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[2])")"
     --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]"
     --query Subnet.SubnetId --output text
   cleanup: >-

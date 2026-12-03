@@ -38,6 +38,7 @@ variants:
 # No invalid spec: generator.yaml declares no terminal codes for TransitGateway.
 # No notFoundCode: a deleted transit gateway stays in DescribeTransitGateways,
 # in the deleted state, for a while after deletion.
+deleted: "TransitGateways[0].State == 'deleted'"
 
 # Held back until the controller bugs the tests found are fixed, and the
 # create-only fields are marked is_immutable in generator.yaml. Drop an entry

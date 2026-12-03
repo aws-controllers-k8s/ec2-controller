@@ -16,7 +16,7 @@ kind: Test
 metadata:
   name: route-table
 spec:
-  description: 'RouteTable lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'RouteTable lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))

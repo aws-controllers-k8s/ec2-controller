@@ -72,7 +72,7 @@ values:
 - name: IPV6_SUBNET_ID
   command: >-
     aws ec2 create-subnet --vpc-id $VPC_ID --cidr-block 10.0.2.0/24
-    --ipv6-cidr-block "$(echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|01::/64|')"
+    --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[1])")"
     --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]"
     --query Subnet.SubnetId --output text
   cleanup: >-
@@ -82,22 +82,30 @@ values:
     done; echo "$out" >&2; exit 1
 # Two addresses in that subnet, for ipv6Addresses
 - name: IPV6_ADDR_1
-  command: echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|01::10|'
+  command: python3 -c "import ipaddress; net = list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[1]; print(str(net.network_address + 16))"
 - name: IPV6_ADDR_2
-  command: echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|01::11|'
+  command: python3 -c "import ipaddress; net = list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[1]; print(str(net.network_address + 17))"
 # Two instance profiles for the iam-instance-profile variant, each holding a
 # role EC2 can assume. IAM takes a few seconds to make a new profile usable.
 # Launching with one needs iam:PassRole, which ec2's recommended policy
 # (AmazonEC2FullAccess) doesn't grant.
 - name: PROFILE_A
-  command: >-
-    aws iam create-role --role-name ack-chainsaw-a-$SUFFIX
-    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
-    --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null &&
-    aws iam create-instance-profile --instance-profile-name ack-chainsaw-a-$SUFFIX
-    --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null &&
-    aws iam add-role-to-instance-profile --instance-profile-name ack-chainsaw-a-$SUFFIX --role-name ack-chainsaw-a-$SUFFIX &&
-    sleep 15 && echo ack-chainsaw-a-$SUFFIX
+  command: |
+    role=ack-chainsaw-a-$SUFFIX
+    cleanup_role() {
+      aws iam remove-role-from-instance-profile --instance-profile-name $role --role-name $role 2>/dev/null || true
+      aws iam delete-instance-profile --instance-profile-name $role 2>/dev/null || true
+      aws iam delete-role --role-name $role 2>/dev/null || true
+    }
+    trap cleanup_role EXIT
+    aws iam create-role --role-name $role \
+      --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}' \
+      --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null || exit 1
+    aws iam create-instance-profile --instance-profile-name $role \
+      --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null || exit 1
+    aws iam add-role-to-instance-profile --instance-profile-name $role --role-name $role || exit 1
+    trap - EXIT
+    sleep 15 && echo $role
   cleanup: >-
     aws iam remove-role-from-instance-profile --instance-profile-name $PROFILE_A --role-name $PROFILE_A 2>/dev/null || true;
     for i in $(seq 1 30); do
@@ -106,14 +114,22 @@ values:
     done;
     aws iam delete-role --role-name $PROFILE_A 2>&1 | grep -v NoSuchEntity >&2 || true
 - name: PROFILE_B
-  command: >-
-    aws iam create-role --role-name ack-chainsaw-b-$SUFFIX
-    --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
-    --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null &&
-    aws iam create-instance-profile --instance-profile-name ack-chainsaw-b-$SUFFIX
-    --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null &&
-    aws iam add-role-to-instance-profile --instance-profile-name ack-chainsaw-b-$SUFFIX --role-name ack-chainsaw-b-$SUFFIX &&
-    sleep 15 && echo ack-chainsaw-b-$SUFFIX
+  command: |
+    role=ack-chainsaw-b-$SUFFIX
+    cleanup_role() {
+      aws iam remove-role-from-instance-profile --instance-profile-name $role --role-name $role 2>/dev/null || true
+      aws iam delete-instance-profile --instance-profile-name $role 2>/dev/null || true
+      aws iam delete-role --role-name $role 2>/dev/null || true
+    }
+    trap cleanup_role EXIT
+    aws iam create-role --role-name $role \
+      --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}' \
+      --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null || exit 1
+    aws iam create-instance-profile --instance-profile-name $role \
+      --tags Key=services.k8s.aws/namespace,Value=$NAMESPACE >/dev/null || exit 1
+    aws iam add-role-to-instance-profile --instance-profile-name $role --role-name $role || exit 1
+    trap - EXIT
+    sleep 15 && echo $role
   cleanup: >-
     aws iam remove-role-from-instance-profile --instance-profile-name $PROFILE_B --role-name $PROFILE_B 2>/dev/null || true;
     for i in $(seq 1 30); do

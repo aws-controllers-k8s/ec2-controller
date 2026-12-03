@@ -29,7 +29,7 @@ kind: Test
 metadata:
   name: vpc
 spec:
-  description: 'VPC lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'VPC lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))

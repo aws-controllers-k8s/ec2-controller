@@ -20,7 +20,7 @@ kind: Test
 metadata:
   name: nat-gateway
 spec:
-  description: 'NATGateway lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'NATGateway lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))

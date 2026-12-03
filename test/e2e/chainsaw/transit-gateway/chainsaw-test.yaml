@@ -11,14 +11,13 @@
 #   - description: never updated: the update syncs only tags (aws-controllers-k8s/community#3199)
 #   - options: never updated: the update syncs only tags (aws-controllers-k8s/community#3199)
 # Notes:
-#   - neither the generator config, the API model's waiters nor the inputs give a not-found error code, a deleted waiter or a deleted query, so deletion isn't checked in AWS
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
   name: transit-gateway
 spec:
-  description: 'TransitGateway lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'TransitGateway lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -171,12 +170,16 @@ spec:
             kind: TransitGateway
             name: ($name)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: TransitGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: TransitGateways[0].State == 'deleted'
 ---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -235,12 +238,16 @@ spec:
             kind: TransitGateway
             name: ($name)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: TransitGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: TransitGateways[0].State == 'deleted'
 ---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -366,9 +373,13 @@ spec:
                     - key: initialtagkey
                       value: initialtagvalue
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: TransitGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: TransitGateways[0].State == 'deleted'

@@ -31,7 +31,7 @@ kind: Test
 metadata:
   name: subnet
 spec:
-  description: 'Subnet lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'Subnet lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -102,7 +102,7 @@ spec:
               export VPC_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
 
-              SUBNET_IPV6_CIDR=$(sh -euc 'echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\''') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
+              SUBNET_IPV6_CIDR=$(sh -euc 'python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])"') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
               [ -n "$SUBNET_IPV6_CIDR" ] || { echo "value SUBNET_IPV6_CIDR: command printed nothing" >&2; exit 1; }
               export SUBNET_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_IPV6_CIDR" '{data: {SUBNET_IPV6_CIDR: $v}}')" >/dev/null
@@ -409,7 +409,7 @@ spec:
               export VPC_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
 
-              SUBNET_IPV6_CIDR=$(sh -euc 'echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\''') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
+              SUBNET_IPV6_CIDR=$(sh -euc 'python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])"') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
               [ -n "$SUBNET_IPV6_CIDR" ] || { echo "value SUBNET_IPV6_CIDR: command printed nothing" >&2; exit 1; }
               export SUBNET_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_IPV6_CIDR" '{data: {SUBNET_IPV6_CIDR: $v}}')" >/dev/null
@@ -629,7 +629,7 @@ spec:
               export VPC_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
 
-              SUBNET_IPV6_CIDR=$(sh -euc 'echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\''') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
+              SUBNET_IPV6_CIDR=$(sh -euc 'python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])"') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
               [ -n "$SUBNET_IPV6_CIDR" ] || { echo "value SUBNET_IPV6_CIDR: command printed nothing" >&2; exit 1; }
               export SUBNET_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_IPV6_CIDR" '{data: {SUBNET_IPV6_CIDR: $v}}')" >/dev/null
@@ -796,7 +796,7 @@ spec:
               export VPC_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
 
-              SUBNET_IPV6_CIDR=$(sh -euc 'echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\''') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
+              SUBNET_IPV6_CIDR=$(sh -euc 'python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])"') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
               [ -n "$SUBNET_IPV6_CIDR" ] || { echo "value SUBNET_IPV6_CIDR: command printed nothing" >&2; exit 1; }
               export SUBNET_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_IPV6_CIDR" '{data: {SUBNET_IPV6_CIDR: $v}}')" >/dev/null
@@ -926,7 +926,7 @@ spec:
               export VPC_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
 
-              SUBNET_IPV6_CIDR=$(sh -euc 'echo "$VPC_IPV6_CIDR" | sed '\''s|00::/56$|01::/64|'\''') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
+              SUBNET_IPV6_CIDR=$(sh -euc 'python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])"') || { echo "value SUBNET_IPV6_CIDR: command failed" >&2; exit 1; }
               [ -n "$SUBNET_IPV6_CIDR" ] || { echo "value SUBNET_IPV6_CIDR: command printed nothing" >&2; exit 1; }
               export SUBNET_IPV6_CIDR
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_IPV6_CIDR" '{data: {SUBNET_IPV6_CIDR: $v}}')" >/dev/null

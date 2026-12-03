@@ -17,7 +17,6 @@ dependencies:
       from:
         name: nat-vpc
     cidrBlock: 10.0.0.0/24
-    availabilityZone: us-west-2a
 # For the public variant: a public NAT gateway needs an internet gateway in its
 # VPC, and an Elastic IP
 - apiVersion: ec2.services.k8s.aws/v1alpha1

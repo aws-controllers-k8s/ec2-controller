@@ -9,14 +9,13 @@
 # Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again):
 #   - egress-only-internet-gateway-adoption: the read never sets spec.vpcID, so the adopted gateway never syncs (aws-controllers-k8s/community#3170)
 # Notes:
-#   - neither the generator config, the API model's waiters nor the inputs give a not-found error code, a deleted waiter or a deleted query, so deletion isn't checked in AWS
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
   name: egress-only-internet-gateway
 spec:
-  description: 'EgressOnlyInternetGateway lifecycle: create, try to change each immutable field, apply each update, delete.'
+  description: 'EgressOnlyInternetGateway lifecycle: create, apply each update, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -156,12 +155,16 @@ spec:
             kind: EgressOnlyInternetGateway
             name: ($name)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: EgressOnlyInternetGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: length(EgressOnlyInternetGateways) == `0`
 ---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -259,12 +262,16 @@ spec:
             kind: EgressOnlyInternetGateway
             name: ($name)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: EgressOnlyInternetGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: length(EgressOnlyInternetGateways) == `0`
 ---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
@@ -380,9 +387,13 @@ spec:
                       value: initialtagvalue
                   vpcID: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'eigw-vpc').status.vpcID)
     - name: delete
-      try:
-        - delete:
-            ref:
-              apiVersion: ec2.services.k8s.aws/v1alpha1
-              kind: EgressOnlyInternetGateway
-              name: ($name)
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: deletedQuery
+              value: length(EgressOnlyInternetGateways) == `0`

@@ -26,13 +26,16 @@ values:
 - name: BUCKET
   command: |
     bucket=ack-chainsaw-fl-$SUFFIX
+    # Trap to clean up on failure
+    cleanup_bucket() { aws s3 rb s3://$bucket --force 2>/dev/null || true; }
+    trap cleanup_bucket EXIT
     # us-east-1 takes no location constraint
     if [ "$AWS_REGION" = us-east-1 ]; then
       aws s3api create-bucket --bucket $bucket >/dev/null
     else
       aws s3api create-bucket --bucket $bucket --create-bucket-configuration LocationConstraint=$AWS_REGION >/dev/null
     fi
-    aws s3api put-bucket-tagging --bucket $bucket --tagging "TagSet=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]"
+    aws s3api put-bucket-tagging --bucket $bucket --tagging "TagSet=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" || exit 1
     # The log delivery service's access, which AWS would otherwise add itself,
     # with s3:PutBucketPolicy permission the controller's role doesn't have
     aws s3api put-bucket-policy --bucket $bucket --policy "$(jq -nc --arg b $bucket --arg a $ACCOUNT_ID '{
@@ -44,7 +47,8 @@ values:
         {Effect: "Allow", Principal: {Service: "delivery.logs.amazonaws.com"},
          Action: ["s3:GetBucketAcl", "s3:ListBucket"], Resource: "arn:aws:s3:::\($b)",
          Condition: {StringEquals: {"aws:SourceAccount": $a}}}
-      ]}')"
+      ]}')" || exit 1
+    trap - EXIT
     echo $bucket
   cleanup: aws s3 rb s3://$BUCKET --force
 create:

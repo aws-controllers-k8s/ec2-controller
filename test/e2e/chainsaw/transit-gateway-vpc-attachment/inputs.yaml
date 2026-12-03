@@ -78,6 +78,7 @@ updates:
 # TransitGatewayVPCAttachment.
 # No notFoundCode: a deleted attachment stays in
 # DescribeTransitGatewayVpcAttachments, in the deleted state, for a while.
+deleted: "TransitGatewayVpcAttachments[0].State == 'deleted'"
 
 # Held back until the controller bugs the tests found are fixed, and the
 # create-only fields are marked is_immutable in generator.yaml. Drop an entry

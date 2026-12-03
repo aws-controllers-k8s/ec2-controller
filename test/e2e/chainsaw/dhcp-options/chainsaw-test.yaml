@@ -16,7 +16,7 @@ kind: Test
 metadata:
   name: dhcp-options
 spec:
-  description: 'DHCPOptions lifecycle: create, try to change each immutable field, apply each update, delete. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
+  description: 'DHCPOptions lifecycle: create, apply each update, delete. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
   skip: true
   bindings:
     - name: suffix

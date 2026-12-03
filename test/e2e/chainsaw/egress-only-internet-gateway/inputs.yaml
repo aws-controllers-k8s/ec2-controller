@@ -2,8 +2,9 @@
 # supply. Only tags can change: vpcID is immutable.
 #
 # No notFoundCode: DescribeEgressOnlyInternetGateways returns an empty list
-# for an unknown ID instead of an error, so the delete template can't confirm
-# the deletion in AWS.
+# for an unknown ID instead of an error, so the delete template confirms
+# deletion by checking the list is empty.
+deleted: "length(EgressOnlyInternetGateways) == `0`"
 dependencies:
 - apiVersion: ec2.services.k8s.aws/v1alpha1
   kind: VPC

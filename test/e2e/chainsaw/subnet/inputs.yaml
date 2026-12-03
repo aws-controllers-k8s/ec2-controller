@@ -36,9 +36,9 @@ values:
     cidr=$(kubectl get vpc subnet-vpc -n $NAMESPACE
     -o jsonpath='{.status.ipv6CIDRBlockAssociationSet[0].ipv6CIDRBlock}');
     [ -n "$cidr" ] && echo "$cidr" && exit 0; sleep 2; done; exit 1
-# The first /64 after the VPC's first, as a /56 ends in 00::/56
+# The first /64 after the VPC's first, for ipv6CIDRBlock
 - name: SUBNET_IPV6_CIDR
-  command: echo "$VPC_IPV6_CIDR" | sed 's|00::/56$|01::/64|'
+  command: python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('$VPC_IPV6_CIDR').subnets(new_prefix=64))[1])"
 # routeTableRefs is only set by updates and a variant: an adopted Subnet's spec
 # holds route table IDs, not references, so the adoption test can't assert it
 create:
