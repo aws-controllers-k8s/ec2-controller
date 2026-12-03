@@ -29,6 +29,12 @@ type ElasticIPAddressSpec struct {
 	// EC2 select an address from the address pool. Alternatively, specify a specific
 	// address from the address pool.
 	CustomerOwnedIPv4Pool *string `json:"customerOwnedIPv4Pool,omitempty"`
+	// The ID of an IPAM pool which has an Amazon-provided or BYOIP public IPv4
+	// CIDR provisioned to it. For more information, see Allocate sequential Elastic
+	// IP addresses from an IPAM pool (https://docs.aws.amazon.com/vpc/latest/ipam/tutorials-eip-pool.html)
+	// in the Amazon VPC IPAM User Guide.
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable once set"
+	IPAMPoolID *string `json:"ipamPoolID,omitempty"`
 	// A unique set of Availability Zones, Local Zones, or Wavelength Zones from
 	// which Amazon Web Services advertises IP addresses. Use this parameter to
 	// limit the IP address to this location. IP addresses cannot move between network

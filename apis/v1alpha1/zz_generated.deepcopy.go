@@ -6627,6 +6627,11 @@ func (in *ElasticIPAddressSpec) DeepCopyInto(out *ElasticIPAddressSpec) {
 		*out = new(string)
 		**out = **in
 	}
+	if in.IPAMPoolID != nil {
+		in, out := &in.IPAMPoolID, &out.IPAMPoolID
+		*out = new(string)
+		**out = **in
+	}
 	if in.NetworkBorderGroup != nil {
 		in, out := &in.NetworkBorderGroup, &out.NetworkBorderGroup
 		*out = new(string)
