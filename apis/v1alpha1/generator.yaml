@@ -95,7 +95,6 @@ ignore:
     - DeleteSecurityGroupInput.GroupName
     # support EC2-VPC only
     - AllocateAddressInput.Domain
-    - AllocateAddressInput.IpamPoolId
     - AllocateAddressOutput.Domain
     - Instance.ClientToken
     - InstanceNetworkInterfaceSpecification.Groups
@@ -499,6 +498,8 @@ resources:
         is_primary_key: true
         print:
           name: ALLOCATION-ID
+      IpamPoolId:
+        is_immutable: true
       PublicIp:
         print:
           name: PUBLIC-IP

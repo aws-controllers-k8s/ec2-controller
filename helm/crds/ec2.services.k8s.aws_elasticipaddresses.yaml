@@ -56,6 +56,16 @@ spec:
                   EC2 select an address from the address pool. Alternatively, specify a specific
                   address from the address pool.
                 type: string
+              ipamPoolID:
+                description: |-
+                  The ID of an IPAM pool which has an Amazon-provided or BYOIP public IPv4
+                  CIDR provisioned to it. For more information, see Allocate sequential Elastic
+                  IP addresses from an IPAM pool (https://docs.aws.amazon.com/vpc/latest/ipam/tutorials-eip-pool.html)
+                  in the Amazon VPC IPAM User Guide.
+                type: string
+                x-kubernetes-validations:
+                - message: Value is immutable once set
+                  rule: self == oldSelf
               networkBorderGroup:
                 description: |-
                   A unique set of Availability Zones, Local Zones, or Wavelength Zones from
