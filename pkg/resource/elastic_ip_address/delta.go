@@ -55,6 +55,13 @@ func newResourceDelta(
 			delta.Add("Spec.CustomerOwnedIPv4Pool", a.ko.Spec.CustomerOwnedIPv4Pool, b.ko.Spec.CustomerOwnedIPv4Pool)
 		}
 	}
+	if ackcompare.HasNilDifference(a.ko.Spec.IPAMPoolID, b.ko.Spec.IPAMPoolID) {
+		delta.Add("Spec.IPAMPoolID", a.ko.Spec.IPAMPoolID, b.ko.Spec.IPAMPoolID)
+	} else if a.ko.Spec.IPAMPoolID != nil && b.ko.Spec.IPAMPoolID != nil {
+		if *a.ko.Spec.IPAMPoolID != *b.ko.Spec.IPAMPoolID {
+			delta.Add("Spec.IPAMPoolID", a.ko.Spec.IPAMPoolID, b.ko.Spec.IPAMPoolID)
+		}
+	}
 	if ackcompare.HasNilDifference(a.ko.Spec.NetworkBorderGroup, b.ko.Spec.NetworkBorderGroup) {
 		delta.Add("Spec.NetworkBorderGroup", a.ko.Spec.NetworkBorderGroup, b.ko.Spec.NetworkBorderGroup)
 	} else if a.ko.Spec.NetworkBorderGroup != nil && b.ko.Spec.NetworkBorderGroup != nil {

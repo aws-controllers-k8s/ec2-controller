@@ -163,6 +163,7 @@ func (rm *resourceManager) sdkFind(
 	}
 
 	rm.setStatusDefaults(ko)
+	moveIPAMPoolIDFromPublicIPv4Pool(ko)
 	return &resource{ko}, nil
 }
 
@@ -266,6 +267,7 @@ func (rm *resourceManager) sdkCreate(
 			}
 		}
 	}()
+	moveIPAMPoolIDFromPublicIPv4Pool(ko)
 	return &resource{ko}, nil
 }
 
@@ -282,6 +284,9 @@ func (rm *resourceManager) newCreateRequestPayload(
 	}
 	if r.ko.Spec.CustomerOwnedIPv4Pool != nil {
 		res.CustomerOwnedIpv4Pool = r.ko.Spec.CustomerOwnedIPv4Pool
+	}
+	if r.ko.Spec.IPAMPoolID != nil {
+		res.IpamPoolId = r.ko.Spec.IPAMPoolID
 	}
 	if r.ko.Spec.NetworkBorderGroup != nil {
 		res.NetworkBorderGroup = r.ko.Spec.NetworkBorderGroup
