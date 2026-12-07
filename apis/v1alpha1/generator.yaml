@@ -513,6 +513,12 @@ resources:
     hooks:
       sdk_create_post_build_request:
         template_path: hooks/elastic_ip_address/sdk_create_post_build_request.go.tpl
+      # EC2 reports the IPAM pool an address came from in PublicIpv4Pool;
+      # these hooks move it to Spec.IPAMPoolID.
+      sdk_create_post_set_output:
+        template_path: hooks/elastic_ip_address/sdk_create_post_set_output.go.tpl
+      sdk_read_many_post_set_output:
+        template_path: hooks/elastic_ip_address/sdk_read_many_post_set_output.go.tpl
       sdk_delete_post_build_request:
         template_path: hooks/elastic_ip_address/sdk_delete_post_build_request.go.tpl
       sdk_read_many_pre_build_request:

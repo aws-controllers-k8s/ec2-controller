@@ -163,6 +163,7 @@ func (rm *resourceManager) sdkFind(
 	}
 
 	rm.setStatusDefaults(ko)
+	moveIPAMPoolIDFromPublicIPv4Pool(ko)
 	return &resource{ko}, nil
 }
 
@@ -266,6 +267,7 @@ func (rm *resourceManager) sdkCreate(
 			}
 		}
 	}()
+	moveIPAMPoolIDFromPublicIPv4Pool(ko)
 	return &resource{ko}, nil
 }
 

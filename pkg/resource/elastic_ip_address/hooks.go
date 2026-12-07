@@ -15,14 +15,33 @@ package elastic_ip_address
 
 import (
 	"context"
+	"strings"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
+	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
 )
+
+// ipamPoolIDPrefix is the prefix of IPAM pool IDs. EC2 reports the IPAM pool an
+// address came from in the PublicIpv4Pool field of AllocateAddress and
+// DescribeAddresses; neither response carries an IpamPoolId field.
+const ipamPoolIDPrefix = "ipam-pool-"
+
+// moveIPAMPoolIDFromPublicIPv4Pool moves an IPAM pool ID that EC2 reported in
+// PublicIpv4Pool into Spec.IPAMPoolID, so the spec stays valid for
+// AllocateAddress, which rejects an IPAM pool ID in PublicIpv4Pool.
+func moveIPAMPoolIDFromPublicIPv4Pool(ko *svcapitypes.ElasticIPAddress) {
+	pool := ko.Spec.PublicIPv4Pool
+	if pool == nil || !strings.HasPrefix(*pool, ipamPoolIDPrefix) {
+		return
+	}
+	ko.Spec.IPAMPoolID = pool
+	ko.Spec.PublicIPv4Pool = nil
+}
 
 func (rm *resourceManager) customUpdateElasticIP(
 	ctx context.Context,

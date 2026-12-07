@@ -7611,6 +7611,30 @@ type VerifiedAccessTrustProviderCondensed struct {
 	VerifiedAccessTrustProviderID *string `json:"verifiedAccessTrustProviderID,omitempty"`
 }
 
+// Describes a volume.
+type Volume struct {
+	AvailabilityZone   *string      `json:"availabilityZone,omitempty"`
+	AvailabilityZoneID *string      `json:"availabilityZoneID,omitempty"`
+	CreateTime         *metav1.Time `json:"createTime,omitempty"`
+	Encrypted          *bool        `json:"encrypted,omitempty"`
+	FastRestored       *bool        `json:"fastRestored,omitempty"`
+	IOPS               *int64       `json:"iops,omitempty"`
+	KMSKeyID           *string      `json:"kmsKeyID,omitempty"`
+	MultiAttachEnabled *bool        `json:"multiAttachEnabled,omitempty"`
+	// Describes whether the resource is managed by a service provider and, if so,
+	// describes the service provider that manages it.
+	Operator                 *OperatorResponse `json:"operator,omitempty"`
+	OutpostARN               *string           `json:"outpostARN,omitempty"`
+	Size                     *int64            `json:"size,omitempty"`
+	SnapshotID               *string           `json:"snapshotID,omitempty"`
+	SourceVolumeID           *string           `json:"sourceVolumeID,omitempty"`
+	Tags                     []*Tag            `json:"tags,omitempty"`
+	Throughput               *int64            `json:"throughput,omitempty"`
+	VolumeID                 *string           `json:"volumeID,omitempty"`
+	VolumeInitializationRate *int64            `json:"volumeInitializationRate,omitempty"`
+	VolumeType               *string           `json:"volumeType,omitempty"`
+}
+
 // Describes an EBS volume.
 type VolumeDetail struct {
 	Size *int64 `json:"size,omitempty"`
