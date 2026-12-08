@@ -1,0 +1,14 @@
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: LaunchTemplate
+metadata:
+  name: $LAUNCH_TEMPLATE_NAME
+spec:
+  name: $LAUNCH_TEMPLATE_NAME
+  data:
+    instanceType: c7gn.16xlarge
+    networkInterfaces:
+      - deviceIndex: 0
+        enaSrdSpecification:
+          enaSrdEnabled: true
+          enaSrdUDPSpecification:
+            enaSrdUDPEnabled: true
