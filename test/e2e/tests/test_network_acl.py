@@ -49,7 +49,11 @@ def simple_network_acl(request):
     replacements["CIDR_BLOCK"] = "192.168.1.0/24"
     replacements["TAG_KEY"] = "initialtagkey"
     replacements["TAG_VALUE"] = "initialtagvalue"
-    replacements["SUBNET_ID"] = resources.SharedTestVPC.public_subnets.subnet_ids[0]
+    # A subnet is associated with one network ACL at a time, and
+    # test_crud_entry associates public subnet 0 with its own ACL. The
+    # tests run in parallel, so use the other subnet here: otherwise one
+    # test can take the subnet from the other.
+    replacements["SUBNET_ID"] = resources.SharedTestVPC.public_subnets.subnet_ids[1]
 
     marker = request.node.get_closest_marker("resource_data")
     if marker is not None:
