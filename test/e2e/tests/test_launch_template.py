@@ -357,6 +357,45 @@ class TestLaunchTemplate:
         cr = k8s.get_resource(ref)
         assert cr["spec"]["data"]["cpuOptions"]["nestedVirtualization"] == "disabled"
 
+    def test_ena_express(self, ec2_client):
+        resource_name = random_suffix_name("lt-ena-express", 24)
+        resource_data = load_ec2_resource(
+            "launch_template_ena_express",
+            additional_replacements={"LAUNCH_TEMPLATE_NAME": resource_name},
+        )
+        ref = k8s.CustomResourceReference(
+            CRD_GROUP, CRD_VERSION, RESOURCE_PLURAL,
+            resource_name, namespace="default",
+        )
+        ec2_validator = EC2Validator(ec2_client)
+        k8s.create_custom_resource(ref, resource_data)
+        try:
+            assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+            resource_id = k8s.get_resource(ref)["status"]["id"]
+            version = ec2_validator.get_launch_template_version(resource_id, "1")
+            assert version is not None
+            ena_srd = version["LaunchTemplateData"]["NetworkInterfaces"][0]["EnaSrdSpecification"]
+            assert ena_srd["EnaSrdEnabled"] is True
+            assert ena_srd["EnaSrdUdpSpecification"]["EnaSrdUdpEnabled"] is True
+
+            interfaces = resource_data["spec"]["data"]["networkInterfaces"]
+            interfaces[0]["enaSrdSpecification"]["enaSrdUDPSpecification"]["enaSrdUDPEnabled"] = False
+            k8s.patch_custom_resource(ref, {"spec": {"data": {"networkInterfaces": interfaces}}})
+
+            # Wait for version 2 instead of accepting the synced condition from version 1.
+            for _ in range(15):
+                version = ec2_validator.get_launch_template_version(resource_id, "2")
+                if version is not None:
+                    break
+                time.sleep(2)
+            assert version is not None, "UDP update did not create a new launch template version"
+            ena_srd = version["LaunchTemplateData"]["NetworkInterfaces"][0]["EnaSrdSpecification"]
+            assert ena_srd["EnaSrdEnabled"] is True
+            assert ena_srd["EnaSrdUdpSpecification"]["EnaSrdUdpEnabled"] is False
+        finally:
+            _, deleted = k8s.delete_custom_resource(ref, 3, 10)
+            assert deleted
+
     def test_data_tag_specifications(self, ec2_client, launch_template_with_tag_specifications):
         """Test that a LaunchTemplate can be created with data.tagSpecifications so
         that tags are propagated onto the instances launched from the template.

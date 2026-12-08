@@ -876,6 +876,20 @@ func (rm *resourceManager) newCreateRequestPayload(
 					deviceIndexCopy := int32(deviceIndexCopy0)
 					f0f23elem.DeviceIndex = &deviceIndexCopy
 				}
+				if f0f23iter.ENASrdSpecification != nil {
+					f0f23elemf5 := &svcsdktypes.EnaSrdSpecificationRequest{}
+					if f0f23iter.ENASrdSpecification.ENASrdEnabled != nil {
+						f0f23elemf5.EnaSrdEnabled = f0f23iter.ENASrdSpecification.ENASrdEnabled
+					}
+					if f0f23iter.ENASrdSpecification.ENASrdUDPSpecification != nil {
+						f0f23elemf5f1 := &svcsdktypes.EnaSrdUdpSpecificationRequest{}
+						if f0f23iter.ENASrdSpecification.ENASrdUDPSpecification.ENASrdUDPEnabled != nil {
+							f0f23elemf5f1.EnaSrdUdpEnabled = f0f23iter.ENASrdSpecification.ENASrdUDPSpecification.ENASrdUDPEnabled
+						}
+						f0f23elemf5.EnaSrdUdpSpecification = f0f23elemf5f1
+					}
+					f0f23elem.EnaSrdSpecification = f0f23elemf5
+				}
 				if f0f23iter.Groups != nil {
 					f0f23elem.Groups = aws.ToStringSlice(f0f23iter.Groups)
 				}
@@ -891,15 +905,15 @@ func (rm *resourceManager) newCreateRequestPayload(
 					f0f23elem.Ipv4PrefixCount = &ipv4PrefixCountCopy
 				}
 				if f0f23iter.IPv4Prefixes != nil {
-					f0f23elemf8 := []svcsdktypes.Ipv4PrefixSpecificationRequest{}
-					for _, f0f23elemf8iter := range f0f23iter.IPv4Prefixes {
-						f0f23elemf8elem := &svcsdktypes.Ipv4PrefixSpecificationRequest{}
-						if f0f23elemf8iter.IPv4Prefix != nil {
-							f0f23elemf8elem.Ipv4Prefix = f0f23elemf8iter.IPv4Prefix
+					f0f23elemf9 := []svcsdktypes.Ipv4PrefixSpecificationRequest{}
+					for _, f0f23elemf9iter := range f0f23iter.IPv4Prefixes {
+						f0f23elemf9elem := &svcsdktypes.Ipv4PrefixSpecificationRequest{}
+						if f0f23elemf9iter.IPv4Prefix != nil {
+							f0f23elemf9elem.Ipv4Prefix = f0f23elemf9iter.IPv4Prefix
 						}
-						f0f23elemf8 = append(f0f23elemf8, *f0f23elemf8elem)
+						f0f23elemf9 = append(f0f23elemf9, *f0f23elemf9elem)
 					}
-					f0f23elem.Ipv4Prefixes = f0f23elemf8
+					f0f23elem.Ipv4Prefixes = f0f23elemf9
 				}
 				if f0f23iter.IPv6AddressCount != nil {
 					ipv6AddressCountCopy0 := *f0f23iter.IPv6AddressCount
@@ -910,15 +924,15 @@ func (rm *resourceManager) newCreateRequestPayload(
 					f0f23elem.Ipv6AddressCount = &ipv6AddressCountCopy
 				}
 				if f0f23iter.IPv6Addresses != nil {
-					f0f23elemf10 := []svcsdktypes.InstanceIpv6AddressRequest{}
-					for _, f0f23elemf10iter := range f0f23iter.IPv6Addresses {
-						f0f23elemf10elem := &svcsdktypes.InstanceIpv6AddressRequest{}
-						if f0f23elemf10iter.IPv6Address != nil {
-							f0f23elemf10elem.Ipv6Address = f0f23elemf10iter.IPv6Address
+					f0f23elemf11 := []svcsdktypes.InstanceIpv6AddressRequest{}
+					for _, f0f23elemf11iter := range f0f23iter.IPv6Addresses {
+						f0f23elemf11elem := &svcsdktypes.InstanceIpv6AddressRequest{}
+						if f0f23elemf11iter.IPv6Address != nil {
+							f0f23elemf11elem.Ipv6Address = f0f23elemf11iter.IPv6Address
 						}
-						f0f23elemf10 = append(f0f23elemf10, *f0f23elemf10elem)
+						f0f23elemf11 = append(f0f23elemf11, *f0f23elemf11elem)
 					}
-					f0f23elem.Ipv6Addresses = f0f23elemf10
+					f0f23elem.Ipv6Addresses = f0f23elemf11
 				}
 				if f0f23iter.IPv6PrefixCount != nil {
 					ipv6PrefixCountCopy0 := *f0f23iter.IPv6PrefixCount
@@ -929,15 +943,15 @@ func (rm *resourceManager) newCreateRequestPayload(
 					f0f23elem.Ipv6PrefixCount = &ipv6PrefixCountCopy
 				}
 				if f0f23iter.IPv6Prefixes != nil {
-					f0f23elemf12 := []svcsdktypes.Ipv6PrefixSpecificationRequest{}
-					for _, f0f23elemf12iter := range f0f23iter.IPv6Prefixes {
-						f0f23elemf12elem := &svcsdktypes.Ipv6PrefixSpecificationRequest{}
-						if f0f23elemf12iter.IPv6Prefix != nil {
-							f0f23elemf12elem.Ipv6Prefix = f0f23elemf12iter.IPv6Prefix
+					f0f23elemf13 := []svcsdktypes.Ipv6PrefixSpecificationRequest{}
+					for _, f0f23elemf13iter := range f0f23iter.IPv6Prefixes {
+						f0f23elemf13elem := &svcsdktypes.Ipv6PrefixSpecificationRequest{}
+						if f0f23elemf13iter.IPv6Prefix != nil {
+							f0f23elemf13elem.Ipv6Prefix = f0f23elemf13iter.IPv6Prefix
 						}
-						f0f23elemf12 = append(f0f23elemf12, *f0f23elemf12elem)
+						f0f23elemf13 = append(f0f23elemf13, *f0f23elemf13elem)
 					}
-					f0f23elem.Ipv6Prefixes = f0f23elemf12
+					f0f23elem.Ipv6Prefixes = f0f23elemf13
 				}
 				if f0f23iter.NetworkCardIndex != nil {
 					networkCardIndexCopy0 := *f0f23iter.NetworkCardIndex
@@ -957,18 +971,18 @@ func (rm *resourceManager) newCreateRequestPayload(
 					f0f23elem.PrivateIpAddress = f0f23iter.PrivateIPAddress
 				}
 				if f0f23iter.PrivateIPAddresses != nil {
-					f0f23elemf17 := []svcsdktypes.PrivateIpAddressSpecification{}
-					for _, f0f23elemf17iter := range f0f23iter.PrivateIPAddresses {
-						f0f23elemf17elem := &svcsdktypes.PrivateIpAddressSpecification{}
-						if f0f23elemf17iter.Primary != nil {
-							f0f23elemf17elem.Primary = f0f23elemf17iter.Primary
+					f0f23elemf18 := []svcsdktypes.PrivateIpAddressSpecification{}
+					for _, f0f23elemf18iter := range f0f23iter.PrivateIPAddresses {
+						f0f23elemf18elem := &svcsdktypes.PrivateIpAddressSpecification{}
+						if f0f23elemf18iter.Primary != nil {
+							f0f23elemf18elem.Primary = f0f23elemf18iter.Primary
 						}
-						if f0f23elemf17iter.PrivateIPAddress != nil {
-							f0f23elemf17elem.PrivateIpAddress = f0f23elemf17iter.PrivateIPAddress
+						if f0f23elemf18iter.PrivateIPAddress != nil {
+							f0f23elemf18elem.PrivateIpAddress = f0f23elemf18iter.PrivateIPAddress
 						}
-						f0f23elemf17 = append(f0f23elemf17, *f0f23elemf17elem)
+						f0f23elemf18 = append(f0f23elemf18, *f0f23elemf18elem)
 					}
-					f0f23elem.PrivateIpAddresses = f0f23elemf17
+					f0f23elem.PrivateIpAddresses = f0f23elemf18
 				}
 				if f0f23iter.SecondaryPrivateIPAddressCount != nil {
 					secondaryPrivateIPAddressCountCopy0 := *f0f23iter.SecondaryPrivateIPAddressCount
@@ -1609,6 +1623,20 @@ func (rm *resourceManager) sdkUpdate(
 				if f2f23iter.DeviceIndex != nil {
 					deviceIndexCopy := int64(*f2f23iter.DeviceIndex)
 					f2f23elem.DeviceIndex = &deviceIndexCopy
+				}
+				if f2f23iter.EnaSrdSpecification != nil {
+					f2f23elemf6 := &svcapitypes.ENASrdSpecificationRequest{}
+					if f2f23iter.EnaSrdSpecification.EnaSrdEnabled != nil {
+						f2f23elemf6.ENASrdEnabled = f2f23iter.EnaSrdSpecification.EnaSrdEnabled
+					}
+					if f2f23iter.EnaSrdSpecification.EnaSrdUdpSpecification != nil {
+						f2f23elemf6f1 := &svcapitypes.ENASrdUDPSpecificationRequest{}
+						if f2f23iter.EnaSrdSpecification.EnaSrdUdpSpecification.EnaSrdUdpEnabled != nil {
+							f2f23elemf6f1.ENASrdUDPEnabled = f2f23iter.EnaSrdSpecification.EnaSrdUdpSpecification.EnaSrdUdpEnabled
+						}
+						f2f23elemf6.ENASrdUDPSpecification = f2f23elemf6f1
+					}
+					f2f23elem.ENASrdSpecification = f2f23elemf6
 				}
 				if f2f23iter.Groups != nil {
 					f2f23elem.Groups = aws.StringSlice(f2f23iter.Groups)
@@ -2389,6 +2417,20 @@ func (rm *resourceManager) newUpdateRequestPayload(
 					deviceIndexCopy := int32(deviceIndexCopy0)
 					f2f23elem.DeviceIndex = &deviceIndexCopy
 				}
+				if f2f23iter.ENASrdSpecification != nil {
+					f2f23elemf5 := &svcsdktypes.EnaSrdSpecificationRequest{}
+					if f2f23iter.ENASrdSpecification.ENASrdEnabled != nil {
+						f2f23elemf5.EnaSrdEnabled = f2f23iter.ENASrdSpecification.ENASrdEnabled
+					}
+					if f2f23iter.ENASrdSpecification.ENASrdUDPSpecification != nil {
+						f2f23elemf5f1 := &svcsdktypes.EnaSrdUdpSpecificationRequest{}
+						if f2f23iter.ENASrdSpecification.ENASrdUDPSpecification.ENASrdUDPEnabled != nil {
+							f2f23elemf5f1.EnaSrdUdpEnabled = f2f23iter.ENASrdSpecification.ENASrdUDPSpecification.ENASrdUDPEnabled
+						}
+						f2f23elemf5.EnaSrdUdpSpecification = f2f23elemf5f1
+					}
+					f2f23elem.EnaSrdSpecification = f2f23elemf5
+				}
 				if f2f23iter.Groups != nil {
 					f2f23elem.Groups = aws.ToStringSlice(f2f23iter.Groups)
 				}
@@ -2404,15 +2446,15 @@ func (rm *resourceManager) newUpdateRequestPayload(
 					f2f23elem.Ipv4PrefixCount = &ipv4PrefixCountCopy
 				}
 				if f2f23iter.IPv4Prefixes != nil {
-					f2f23elemf8 := []svcsdktypes.Ipv4PrefixSpecificationRequest{}
-					for _, f2f23elemf8iter := range f2f23iter.IPv4Prefixes {
-						f2f23elemf8elem := &svcsdktypes.Ipv4PrefixSpecificationRequest{}
-						if f2f23elemf8iter.IPv4Prefix != nil {
-							f2f23elemf8elem.Ipv4Prefix = f2f23elemf8iter.IPv4Prefix
+					f2f23elemf9 := []svcsdktypes.Ipv4PrefixSpecificationRequest{}
+					for _, f2f23elemf9iter := range f2f23iter.IPv4Prefixes {
+						f2f23elemf9elem := &svcsdktypes.Ipv4PrefixSpecificationRequest{}
+						if f2f23elemf9iter.IPv4Prefix != nil {
+							f2f23elemf9elem.Ipv4Prefix = f2f23elemf9iter.IPv4Prefix
 						}
-						f2f23elemf8 = append(f2f23elemf8, *f2f23elemf8elem)
+						f2f23elemf9 = append(f2f23elemf9, *f2f23elemf9elem)
 					}
-					f2f23elem.Ipv4Prefixes = f2f23elemf8
+					f2f23elem.Ipv4Prefixes = f2f23elemf9
 				}
 				if f2f23iter.IPv6AddressCount != nil {
 					ipv6AddressCountCopy0 := *f2f23iter.IPv6AddressCount
@@ -2423,15 +2465,15 @@ func (rm *resourceManager) newUpdateRequestPayload(
 					f2f23elem.Ipv6AddressCount = &ipv6AddressCountCopy
 				}
 				if f2f23iter.IPv6Addresses != nil {
-					f2f23elemf10 := []svcsdktypes.InstanceIpv6AddressRequest{}
-					for _, f2f23elemf10iter := range f2f23iter.IPv6Addresses {
-						f2f23elemf10elem := &svcsdktypes.InstanceIpv6AddressRequest{}
-						if f2f23elemf10iter.IPv6Address != nil {
-							f2f23elemf10elem.Ipv6Address = f2f23elemf10iter.IPv6Address
+					f2f23elemf11 := []svcsdktypes.InstanceIpv6AddressRequest{}
+					for _, f2f23elemf11iter := range f2f23iter.IPv6Addresses {
+						f2f23elemf11elem := &svcsdktypes.InstanceIpv6AddressRequest{}
+						if f2f23elemf11iter.IPv6Address != nil {
+							f2f23elemf11elem.Ipv6Address = f2f23elemf11iter.IPv6Address
 						}
-						f2f23elemf10 = append(f2f23elemf10, *f2f23elemf10elem)
+						f2f23elemf11 = append(f2f23elemf11, *f2f23elemf11elem)
 					}
-					f2f23elem.Ipv6Addresses = f2f23elemf10
+					f2f23elem.Ipv6Addresses = f2f23elemf11
 				}
 				if f2f23iter.IPv6PrefixCount != nil {
 					ipv6PrefixCountCopy0 := *f2f23iter.IPv6PrefixCount
@@ -2442,15 +2484,15 @@ func (rm *resourceManager) newUpdateRequestPayload(
 					f2f23elem.Ipv6PrefixCount = &ipv6PrefixCountCopy
 				}
 				if f2f23iter.IPv6Prefixes != nil {
-					f2f23elemf12 := []svcsdktypes.Ipv6PrefixSpecificationRequest{}
-					for _, f2f23elemf12iter := range f2f23iter.IPv6Prefixes {
-						f2f23elemf12elem := &svcsdktypes.Ipv6PrefixSpecificationRequest{}
-						if f2f23elemf12iter.IPv6Prefix != nil {
-							f2f23elemf12elem.Ipv6Prefix = f2f23elemf12iter.IPv6Prefix
+					f2f23elemf13 := []svcsdktypes.Ipv6PrefixSpecificationRequest{}
+					for _, f2f23elemf13iter := range f2f23iter.IPv6Prefixes {
+						f2f23elemf13elem := &svcsdktypes.Ipv6PrefixSpecificationRequest{}
+						if f2f23elemf13iter.IPv6Prefix != nil {
+							f2f23elemf13elem.Ipv6Prefix = f2f23elemf13iter.IPv6Prefix
 						}
-						f2f23elemf12 = append(f2f23elemf12, *f2f23elemf12elem)
+						f2f23elemf13 = append(f2f23elemf13, *f2f23elemf13elem)
 					}
-					f2f23elem.Ipv6Prefixes = f2f23elemf12
+					f2f23elem.Ipv6Prefixes = f2f23elemf13
 				}
 				if f2f23iter.NetworkCardIndex != nil {
 					networkCardIndexCopy0 := *f2f23iter.NetworkCardIndex
@@ -2470,18 +2512,18 @@ func (rm *resourceManager) newUpdateRequestPayload(
 					f2f23elem.PrivateIpAddress = f2f23iter.PrivateIPAddress
 				}
 				if f2f23iter.PrivateIPAddresses != nil {
-					f2f23elemf17 := []svcsdktypes.PrivateIpAddressSpecification{}
-					for _, f2f23elemf17iter := range f2f23iter.PrivateIPAddresses {
-						f2f23elemf17elem := &svcsdktypes.PrivateIpAddressSpecification{}
-						if f2f23elemf17iter.Primary != nil {
-							f2f23elemf17elem.Primary = f2f23elemf17iter.Primary
+					f2f23elemf18 := []svcsdktypes.PrivateIpAddressSpecification{}
+					for _, f2f23elemf18iter := range f2f23iter.PrivateIPAddresses {
+						f2f23elemf18elem := &svcsdktypes.PrivateIpAddressSpecification{}
+						if f2f23elemf18iter.Primary != nil {
+							f2f23elemf18elem.Primary = f2f23elemf18iter.Primary
 						}
-						if f2f23elemf17iter.PrivateIPAddress != nil {
-							f2f23elemf17elem.PrivateIpAddress = f2f23elemf17iter.PrivateIPAddress
+						if f2f23elemf18iter.PrivateIPAddress != nil {
+							f2f23elemf18elem.PrivateIpAddress = f2f23elemf18iter.PrivateIPAddress
 						}
-						f2f23elemf17 = append(f2f23elemf17, *f2f23elemf17elem)
+						f2f23elemf18 = append(f2f23elemf18, *f2f23elemf18elem)
 					}
-					f2f23elem.PrivateIpAddresses = f2f23elemf17
+					f2f23elem.PrivateIpAddresses = f2f23elemf18
 				}
 				if f2f23iter.SecondaryPrivateIPAddressCount != nil {
 					secondaryPrivateIPAddressCountCopy0 := *f2f23iter.SecondaryPrivateIPAddressCount
@@ -3208,6 +3250,20 @@ func (rm *resourceManager) setRequestLaunchTemplateData(
 			if resf23iter.DeviceIndex != nil {
 				deviceIndexCopy := int64(*resf23iter.DeviceIndex)
 				resf23elem.DeviceIndex = &deviceIndexCopy
+			}
+			if resf23iter.EnaSrdSpecification != nil {
+				resf23elemf6 := &svcapitypes.ENASrdSpecificationRequest{}
+				if resf23iter.EnaSrdSpecification.EnaSrdEnabled != nil {
+					resf23elemf6.ENASrdEnabled = resf23iter.EnaSrdSpecification.EnaSrdEnabled
+				}
+				if resf23iter.EnaSrdSpecification.EnaSrdUdpSpecification != nil {
+					resf23elemf6f1 := &svcapitypes.ENASrdUDPSpecificationRequest{}
+					if resf23iter.EnaSrdSpecification.EnaSrdUdpSpecification.EnaSrdUdpEnabled != nil {
+						resf23elemf6f1.ENASrdUDPEnabled = resf23iter.EnaSrdSpecification.EnaSrdUdpSpecification.EnaSrdUdpEnabled
+					}
+					resf23elemf6.ENASrdUDPSpecification = resf23elemf6f1
+				}
+				resf23elem.ENASrdSpecification = resf23elemf6
 			}
 			if resf23iter.Groups != nil {
 				resf23elem.Groups = aws.StringSlice(resf23iter.Groups)
