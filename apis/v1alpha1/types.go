@@ -1502,6 +1502,13 @@ type ENASrdSpecification struct {
 	ENASrdEnabled *bool `json:"enaSrdEnabled,omitempty"`
 }
 
+// Launch instances with ENA Express settings configured from your launch template.
+type ENASrdSpecificationRequest struct {
+	ENASrdEnabled *bool `json:"enaSrdEnabled,omitempty"`
+	// Configures ENA Express for UDP network traffic from your launch template.
+	ENASrdUDPSpecification *ENASrdUDPSpecificationRequest `json:"enaSrdUDPSpecification,omitempty"`
+}
+
 // ENA Express is compatible with both TCP and UDP transport protocols. When
 // it's enabled, TCP traffic automatically uses it. However, some UDP-based
 // applications are designed to handle network packets that are out of order,
@@ -3971,11 +3978,13 @@ type LaunchTemplateInstanceNetworkInterfaceSpecification struct {
 
 // The parameters for a network interface.
 type LaunchTemplateInstanceNetworkInterfaceSpecificationRequest struct {
-	AssociateCarrierIPAddress      *bool                             `json:"associateCarrierIPAddress,omitempty"`
-	AssociatePublicIPAddress       *bool                             `json:"associatePublicIPAddress,omitempty"`
-	DeleteOnTermination            *bool                             `json:"deleteOnTermination,omitempty"`
-	Description                    *string                           `json:"description,omitempty"`
-	DeviceIndex                    *int64                            `json:"deviceIndex,omitempty"`
+	AssociateCarrierIPAddress *bool   `json:"associateCarrierIPAddress,omitempty"`
+	AssociatePublicIPAddress  *bool   `json:"associatePublicIPAddress,omitempty"`
+	DeleteOnTermination       *bool   `json:"deleteOnTermination,omitempty"`
+	Description               *string `json:"description,omitempty"`
+	DeviceIndex               *int64  `json:"deviceIndex,omitempty"`
+	// Launch instances with ENA Express settings configured from your launch template.
+	ENASrdSpecification            *ENASrdSpecificationRequest       `json:"enaSrdSpecification,omitempty"`
 	Groups                         []*string                         `json:"groups,omitempty"`
 	InterfaceType                  *string                           `json:"interfaceType,omitempty"`
 	IPv4PrefixCount                *int64                            `json:"ipv4PrefixCount,omitempty"`
