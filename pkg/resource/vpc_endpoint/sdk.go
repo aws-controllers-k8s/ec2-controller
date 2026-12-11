@@ -314,6 +314,7 @@ func (rm *resourceManager) sdkCreate(
 	var resp *svcsdk.CreateVpcEndpointOutput
 	_ = resp
 	resp, err = rm.sdkapi.CreateVpcEndpoint(ctx, input)
+	err = privateDNSConflictError(ctx, err, desired)
 	rm.metrics.RecordAPICall("CREATE", "CreateVpcEndpoint", err)
 	if err != nil {
 		return nil, err

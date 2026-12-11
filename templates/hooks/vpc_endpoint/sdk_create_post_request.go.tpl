@@ -1,0 +1,1 @@
+	err = privateDNSConflictError(ctx, err, desired)

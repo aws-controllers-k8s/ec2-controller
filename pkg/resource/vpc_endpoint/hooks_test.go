@@ -15,20 +15,27 @@ package vpc_endpoint
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
 	ackcondition "github.com/aws-controllers-k8s/runtime/pkg/condition"
+	ackerrors "github.com/aws-controllers-k8s/runtime/pkg/errors"
 	ackmetrics "github.com/aws-controllers-k8s/runtime/pkg/metrics"
+	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
 )
@@ -191,4 +198,85 @@ func TestSdkDelete(t *testing.T) {
 			assert.EqualError(t, err, tc.wantErr)
 		})
 	}
+}
+
+func TestPrivateDNSConflictError(t *testing.T) {
+	const awsMessage = "private-dns-enabled cannot be set because there is already a conflicting DNS domain for s3.us-west-2.amazonaws.com in the VPC vpc-0123"
+	conflict := &smithy.GenericAPIError{Code: "InvalidParameter", Message: awsMessage}
+	for _, tc := range []struct {
+		name      string
+		err       error
+		created   time.Time
+		wantDelay time.Duration
+	}{
+		{name: "a private DNS conflict on an old CR", err: conflict, wantDelay: 15 * time.Minute},
+		{name: "a private DNS conflict on a two minute old CR", err: conflict, created: time.Now().Add(-2 * time.Minute), wantDelay: 2 * time.Minute},
+		{name: "a wrapped private DNS conflict", err: fmt.Errorf("create: %w", conflict), wantDelay: 15 * time.Minute},
+		{name: "another InvalidParameter", err: &smithy.GenericAPIError{Code: "InvalidParameter", Message: "An Interface type Vpc Endpoint must always have at least one Security Group."}},
+		{name: "another code with the same text", err: &smithy.GenericAPIError{Code: "InvalidServiceName", Message: awsMessage}},
+		{name: "a non-API error", err: errors.New("conflicting DNS domain")},
+		{name: "no error"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			desired := &resource{&svcapitypes.VPCEndpoint{}}
+			desired.ko.CreationTimestamp = metav1.NewTime(tc.created)
+			desired.ko.Spec.ServiceName = aws.String("com.amazonaws.us-west-2.s3")
+			desired.ko.Spec.VPCID = aws.String("vpc-0123")
+
+			got := privateDNSConflictError(context.Background(), tc.err, desired)
+			if tc.wantDelay == 0 {
+				assert.Equal(t, tc.err, got)
+				return
+			}
+			var requeueErr *ackrequeue.RequeueNeededAfter
+			require.ErrorAs(t, got, &requeueErr)
+			assert.Equal(t, tc.wantDelay, requeueErr.Duration())
+			awsErr, ok := ackerrors.AWSError(got)
+			require.True(t, ok)
+			assert.Equal(t, "InvalidParameter", awsErr.ErrorCode())
+			assert.Equal(t, fmt.Sprintf("%s; retrying in %s, or set privateDNSEnabled: false to retry now", awsMessage, tc.wantDelay), awsErr.ErrorMessage())
+		})
+	}
+}
+
+func TestPrivateDNSConflictRequeueDelay(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		age  time.Duration
+		want time.Duration
+	}{
+		{name: "a new CR waits the minimum", age: time.Second, want: 30 * time.Second},
+		{name: "a CR between the bounds waits its age", age: 4 * time.Minute, want: 4 * time.Minute},
+		{name: "an old CR waits the maximum", age: 24 * time.Hour, want: 15 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, privateDNSConflictRequeueDelay(tc.age))
+		})
+	}
+}
+
+func TestSdkCreate_PrivateDNSConflict(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `<Response><Errors><Error><Code>InvalidParameter</Code><Message>private-dns-enabled cannot be set because there is already a conflicting DNS domain for s3.us-west-2.amazonaws.com in the VPC vpc-0123</Message></Error></Errors><RequestID>r</RequestID></Response>`)
+	}))
+	t.Cleanup(srv.Close)
+	rm := &resourceManager{
+		sdkapi:  svcsdk.New(svcsdk.Options{Region: "us-west-2", BaseEndpoint: aws.String(srv.URL), Credentials: aws.AnonymousCredentials{}}),
+		metrics: ackmetrics.NewMetrics("ec2"),
+	}
+	desired := &resource{&svcapitypes.VPCEndpoint{}}
+	desired.ko.Spec.ServiceName = aws.String("com.amazonaws.us-west-2.s3")
+	desired.ko.Spec.VPCID = aws.String("vpc-0123")
+
+	_, err := rm.sdkCreate(context.Background(), desired)
+
+	var requeueErr *ackrequeue.RequeueNeededAfter
+	require.ErrorAs(t, err, &requeueErr)
+	r, err := rm.onError(desired, err)
+	require.ErrorAs(t, err, &requeueErr)
+	cond := ackcondition.Recoverable(r)
+	require.NotNil(t, cond)
+	assert.Contains(t, aws.ToString(cond.Message), "conflicting DNS domain for s3.us-west-2.amazonaws.com in the VPC vpc-0123; retrying in")
+	assert.Nil(t, ackcondition.Terminal(r))
 }
