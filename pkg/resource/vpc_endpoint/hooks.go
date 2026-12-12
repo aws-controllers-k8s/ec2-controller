@@ -17,16 +17,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
 	ackcondition "github.com/aws-controllers-k8s/runtime/pkg/condition"
 	ackerrors "github.com/aws-controllers-k8s/runtime/pkg/errors"
+	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/smithy-go"
 	corev1 "k8s.io/api/core/v1"
 
 	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
@@ -69,6 +73,33 @@ func mirrorSecurityGroupIDs(ko *svcapitypes.VPCEndpoint) {
 		}
 	}
 	ko.Spec.SecurityGroupIDs = ids
+}
+
+const (
+	privateDNSConflictMinRequeue = 30 * time.Second
+	privateDNSConflictMaxRequeue = 15 * time.Minute
+	// From AWS: "private-dns-enabled cannot be set because there is already a conflicting DNS domain for <domain> in the VPC <vpc>".
+	privateDNSConflictMessage = "conflicting DNS domain"
+)
+
+// privateDNSConflictError requeues a private DNS conflict, backing off by CR age, which can exceed how long the conflict has lasted.
+func privateDNSConflictError(ctx context.Context, err error, desired *resource) error {
+	apiErr, ok := ackerrors.AWSError(err)
+	if !ok || apiErr.ErrorCode() != "InvalidParameter" ||
+		!strings.Contains(apiErr.ErrorMessage(), privateDNSConflictMessage) {
+		return err
+	}
+	delay := privateDNSConflictRequeueDelay(time.Since(desired.ko.CreationTimestamp.Time)).Round(time.Second)
+	ackrtlog.FromContext(ctx).Info("private DNS conflict on CreateVpcEndpoint", "error", err, "requeueAfter", delay)
+	msg := fmt.Sprintf("%s; retrying in %s, or set privateDNSEnabled: false to retry now", apiErr.ErrorMessage(), delay)
+	return ackrequeue.NeededAfter(
+		&smithy.GenericAPIError{Code: apiErr.ErrorCode(), Message: msg, Fault: apiErr.ErrorFault()},
+		delay,
+	)
+}
+
+func privateDNSConflictRequeueDelay(age time.Duration) time.Duration {
+	return min(max(age, privateDNSConflictMinRequeue), privateDNSConflictMaxRequeue)
 }
 
 func vpcEndpointPending(r *resource) bool {
