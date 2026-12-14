@@ -21,6 +21,8 @@
 #   - serviceName: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcEndpointType: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - vpc-endpoint: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: serviceRegion (aws-controllers-k8s/community#3244)
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -797,6 +799,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPCEndpoint
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -1173,6 +1182,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPCEndpoint
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

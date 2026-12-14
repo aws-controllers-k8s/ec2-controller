@@ -74,3 +74,5 @@ skip:
     ipv6IPAMPoolID: "create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable"
     ipv6NetmaskLength: "create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable"
     ipv6Pool: "create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable"
+  stability:
+    vpc: "disallowSecurityGroupDefaultRules: false never stops differing once AWS has deleted the rules (aws-controllers-k8s/community#3162), and a removed CIDR block is still read back while AWS lists it as disassociated (aws-controllers-k8s/community#3246), so every reconcile updates"

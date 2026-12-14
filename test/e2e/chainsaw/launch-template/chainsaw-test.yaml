@@ -22,7 +22,7 @@ kind: Test
 metadata:
   name: launch-template
 spec:
-  description: 'LaunchTemplate lifecycle: create, try to change each immutable field, apply each update, delete. Skipped: the configured not-found code doesn''t match what AWS returns for a missing ID, so the delete never sees the template gone (aws-controllers-k8s/community#3172)'
+  description: 'LaunchTemplate lifecycle: create, try to change each immutable field, apply each update, check it has stopped changing, delete. Skipped: the configured not-found code doesn''t match what AWS returns for a missing ID, so the delete never sees the template gone (aws-controllers-k8s/community#3172)'
   skip: true
   bindings:
     - name: suffix
@@ -248,6 +248,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: LaunchTemplate
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -327,6 +334,13 @@ spec:
             expect:
               - check:
                   ($error != null): true
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

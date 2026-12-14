@@ -17,6 +17,8 @@
 #   - peerRegion: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - peerVPCID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - vpc-peering-connection: the read puts the accepter's allowDNSResolutionFromRemoteVPC into the wrong field, so it never matches and every reconcile updates (aws-controllers-k8s/community#3171)
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -293,6 +295,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPCPeeringConnection
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
