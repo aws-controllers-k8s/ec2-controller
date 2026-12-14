@@ -1,0 +1,494 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# Where an Instance's tags go at launch. The controller's create hooks
+# (sdk_create_post_build_request: updateTagSpecificationsInCreateRequest)
+# apply spec.tags to the volumes and network interfaces the launch creates.
+# RunInstances rejects tags for a resource type the launch doesn't create, so
+# the controller leaves out each type it can't be sure of. The generated tests
+# only read the Instance back, so they can't see any of this.
+#
+# Each test checks which of the launch's resources carry the tag
+# (check-launch-tags). There's no check-stable: every launch shape but the
+# first never stops differing on blockDeviceMappings
+# (aws-controllers-k8s/community#3164), and the generated instance tests cover
+# stability.
+#
+# Replaces, from tests/test_instance.py:
+#   - instance-launch-tags-create-only: test_launch_tags_create_only_for_subresources
+#   - instance-launch-tags-existing-eni: test_launch_with_existing_network_interface
+#   - instance-launch-tags-template: test_launch_template_without_image_id_omits_volume_tags
+#   - instance-launch-tags-template-eni: test_launch_template_attaching_existing_eni
+#   - instance-launch-tags-template-ebs: test_launch_template_with_ebs_mapping_tags_volumes
+# test_launch_instance_store_ami_omits_volume_tags isn't replaced: no
+# instance-store AMI that isn't deprecated is published in us-west-2.
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: instance-launch-tags-create-only
+spec:
+  description: 'Instance launched with an AMI and a subnet: the tag reaches its volume and network interface at launch, and a tag added later reaches only the instance.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: Instance
+    - name: name
+      value: create-only
+    - name: idPath
+      value: '{.status.instanceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Create the subnet
+          apply:
+            file: subnet.yaml
+        - description: Wait for the subnet to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: Subnet
+              metadata:
+                name: launch-tags-subnet
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Look up the AMI
+          script:
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=text AWS_RETRY_MODE=adaptive
+              jq -n \
+                --arg amiID "$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+                  --query Parameter.Value)" \
+                '$ARGS.named'
+            outputs:
+              - name: amiID
+                value: (json_parse($stdout).amiID)
+        - description: Create the Instance
+          apply:
+            file: create-only.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-launch-tags
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: launchtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: all
+            - name: networkInterfaces
+              value: all
+    - name: update-1
+      description: Add a tag
+      use:
+        template: ../../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: create-only-update-1.yaml
+    - name: check-launch-tags-update-1
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: addedtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: none
+            - name: networkInterfaces
+              value: none
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-instances --instance-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidInstanceID.NotFound
+            - name: deletedQuery
+              value: Reservations[0].Instances[0].State.Name == 'terminated'
+            - name: waitCommand
+              value: aws ec2 wait instance-terminated --instance-ids $AWS_ID
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: instance-launch-tags-existing-eni
+spec:
+  description: 'Instance launched with a network interface made before it: the launch succeeds, its volume is tagged, and the network interface is left untagged.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: Instance
+    - name: name
+      value: existing-eni
+    - name: idPath
+      value: '{.status.instanceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Create the subnet
+          apply:
+            file: subnet.yaml
+        - description: Wait for the subnet to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: Subnet
+              metadata:
+                name: launch-tags-subnet
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: prepare
+      use:
+        template: prepare.yaml
+        with:
+          bindings:
+            - name: networkInterface
+              value: 'yes'
+            - name: launchTemplate
+              value: ''
+    - name: create
+      try:
+        - description: Look up the AMI and the network interface made for the test
+          script:
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=text AWS_RETRY_MODE=adaptive
+              jq -n \
+                --arg amiID "$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+                  --query Parameter.Value)" \
+                --arg eniID "$(aws ec2 describe-network-interfaces \
+                  --filters "Name=tag:services.k8s.aws/namespace,Values=$NAMESPACE" \
+                    "Name=description,Values=Made by a hand-written ACK Chainsaw test" \
+                  --query 'NetworkInterfaces[0].NetworkInterfaceId')" \
+                '$ARGS.named'
+            outputs:
+              - name: amiID
+                value: (json_parse($stdout).amiID)
+              - name: eniID
+                value: (json_parse($stdout).eniID)
+        - description: Create the Instance
+          apply:
+            file: existing-eni.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-launch-tags
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: launchtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: all
+            - name: networkInterfaces
+              value: none
+    - name: check-network-interface
+      try:
+        - description: The network interface made for the test is attached to the instance, and untagged
+          script:
+            content: |-
+              aws ec2 describe-network-interfaces --output json \
+                --filters "Name=tag:services.k8s.aws/namespace,Values=$NAMESPACE" \
+                  "Name=description,Values=Made by a hand-written ACK Chainsaw test" \
+                --query 'NetworkInterfaces[].{InstanceId: Attachment.InstanceId, tagged: contains(TagSet[].Key || `[]`, `"launchtagkey"`)}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - InstanceId: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.instanceID)
+                  tagged: false
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-instances --instance-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidInstanceID.NotFound
+            - name: deletedQuery
+              value: Reservations[0].Instances[0].State.Name == 'terminated'
+            - name: waitCommand
+              value: aws ec2 wait instance-terminated --instance-ids $AWS_ID
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: instance-launch-tags-template
+spec:
+  description: 'Instance launched from a launch template with no imageID: the instance is tagged, and its volume and network interface are not.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: Instance
+    - name: name
+      value: template
+    - name: idPath
+      value: '{.status.instanceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Create the subnet
+          apply:
+            file: subnet.yaml
+        - description: Wait for the subnet to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: Subnet
+              metadata:
+                name: launch-tags-subnet
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: prepare
+      use:
+        template: prepare.yaml
+        with:
+          bindings:
+            - name: networkInterface
+              value: 'no'
+            - name: launchTemplate
+              value: 'plain'
+    - name: create
+      try:
+        - description: Create the Instance
+          apply:
+            file: template.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-launch-tags
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: launchtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: none
+            - name: networkInterfaces
+              value: none
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-instances --instance-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidInstanceID.NotFound
+            - name: deletedQuery
+              value: Reservations[0].Instances[0].State.Name == 'terminated'
+            - name: waitCommand
+              value: aws ec2 wait instance-terminated --instance-ids $AWS_ID
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: instance-launch-tags-template-eni
+spec:
+  description: 'Instance launched from a launch template that attaches a network interface made before it: the launch succeeds, and the network interface is left untagged.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: Instance
+    - name: name
+      value: template-eni
+    - name: idPath
+      value: '{.status.instanceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Create the subnet
+          apply:
+            file: subnet.yaml
+        - description: Wait for the subnet to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: Subnet
+              metadata:
+                name: launch-tags-subnet
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: prepare
+      use:
+        template: prepare.yaml
+        with:
+          bindings:
+            - name: networkInterface
+              value: 'yes'
+            - name: launchTemplate
+              value: 'with-network-interface'
+    - name: create
+      try:
+        - description: Create the Instance
+          apply:
+            file: template-eni.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-launch-tags
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: launchtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: none
+            - name: networkInterfaces
+              value: none
+    - name: check-network-interface
+      try:
+        - description: The network interface made for the test is attached to the instance, and untagged
+          script:
+            content: |-
+              aws ec2 describe-network-interfaces --output json \
+                --filters "Name=tag:services.k8s.aws/namespace,Values=$NAMESPACE" \
+                  "Name=description,Values=Made by a hand-written ACK Chainsaw test" \
+                --query 'NetworkInterfaces[].{InstanceId: Attachment.InstanceId, tagged: contains(TagSet[].Key || `[]`, `"launchtagkey"`)}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - InstanceId: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.instanceID)
+                  tagged: false
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-instances --instance-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidInstanceID.NotFound
+            - name: deletedQuery
+              value: Reservations[0].Instances[0].State.Name == 'terminated'
+            - name: waitCommand
+              value: aws ec2 wait instance-terminated --instance-ids $AWS_ID
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: instance-launch-tags-template-ebs
+spec:
+  description: 'Instance launched from a launch template with an EBS volume mapped: both its volumes are tagged.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: Instance
+    - name: name
+      value: template-ebs
+    - name: idPath
+      value: '{.status.instanceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Create the subnet
+          apply:
+            file: subnet.yaml
+        - description: Wait for the subnet to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: Subnet
+              metadata:
+                name: launch-tags-subnet
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: prepare
+      use:
+        template: prepare.yaml
+        with:
+          bindings:
+            - name: networkInterface
+              value: 'no'
+            - name: launchTemplate
+              value: 'plain'
+    - name: create
+      try:
+        - description: Create the Instance
+          apply:
+            file: template-ebs.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-launch-tags
+      use:
+        template: check-launch-tags.yaml
+        with:
+          bindings:
+            - name: key
+              value: launchtagkey
+            - name: instance
+              value: true
+            - name: volumes
+              value: all
+            - name: networkInterfaces
+              value: none
+            - name: volumeCount
+              value: 2
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-instances --instance-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidInstanceID.NotFound
+            - name: deletedQuery
+              value: Reservations[0].Instances[0].State.Name == 'terminated'
+            - name: waitCommand
+              value: aws ec2 wait instance-terminated --instance-ids $AWS_ID

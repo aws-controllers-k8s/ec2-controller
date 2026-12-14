@@ -1,0 +1,18 @@
+# Hand-written. ESP (protocol 50) with ports -1/-1. AWS drops the ports of any protocol other than tcp, udp, icmp and icmpv6.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: nonstandard-protocol
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  egressRules:
+    - fromPort: -1
+      toPort: -1
+      ipProtocol: "50"
+      ipRanges:
+        - cidrIP: 10.0.0.0/8
+          description: allow ESP egress

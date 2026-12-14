@@ -1,0 +1,27 @@
+# Hand-written. One rule with several CIDRs, out of order; AWS returns its own order.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: multi-grant
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  ingressRules:
+    - fromPort: 9090
+      toPort: 9090
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 10.30.0.0/16
+          description: c
+        - cidrIP: 10.10.0.0/16
+          description: a
+        - cidrIP: 10.20.0.0/16
+          description: b
+      ipv6Ranges:
+        - cidrIPv6: 2001:db8:2::/48
+          description: v6-b
+        - cidrIPv6: 2001:db8:1::/48
+          description: v6-a

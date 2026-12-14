@@ -1,0 +1,20 @@
+# Hand-written. Launched from a launch template, with an EBS volume mapped, so the launch
+# creates volumes: the AMI's root volume and the mapped one. Both are tagged.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: template-ebs
+spec:
+  launchTemplate:
+    launchTemplateName: (join('', ['ack-chainsaw-', $suffix]))
+  subnetRef:
+    from:
+      name: launch-tags-subnet
+  blockDeviceMappings:
+    - deviceName: /dev/sdf
+      ebs:
+        volumeSize: 1
+        deleteOnTermination: true
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue

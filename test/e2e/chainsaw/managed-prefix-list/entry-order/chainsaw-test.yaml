@@ -1,0 +1,329 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# GetManagedPrefixListEntries returns entries in an order AWS chooses. The
+# controller's hand-written comparison (delta_post_compare) treats the entries
+# as a set keyed by CIDR, so an order that differs from the spec's isn't a
+# change. Compared in order, the difference never clears: the controller asks
+# for the same empty modification on every reconcile, and AWS rejects it. The
+# generated tests compare entries in the spec's order, so they can't express
+# this.
+#
+# Each update step checks AWS's entries and the list's version: an unchanged
+# version means the controller made no modification, one more means exactly
+# one. check-stable runs while the spec's order differs from AWS's, and checks
+# the controller finds nothing to change.
+#
+# Replaces, from tests/test_managed_prefix_list.py:
+#   - managed-prefix-list-entry-order-insert: test_update_entries
+#   - managed-prefix-list-entry-order-reorder: test_entry_reorder_is_not_a_change
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: managed-prefix-list-entry-order-insert
+spec:
+  description: 'ManagedPrefixList entry added at the end of the spec, which AWS returns elsewhere: one modification, then nothing to change.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: ManagedPrefixList
+    - name: name
+      value: insert
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: create
+      try:
+        - description: Create the ManagedPrefixList
+          apply:
+            file: insert.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    # One step per update: a script's outputs only last for its step, and the
+    # check compares the list's version from before and after the update. Each
+    # change to the entries adds one to it.
+    - name: update-1
+      description: 'Add 10.0.2.0/24 at the end'
+      try:
+        - description: Record the list's version once AWS has finished changing it
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              set -eu
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].Version'
+            outputs:
+              - name: version
+                value: (trim_space($stdout))
+        - description: Apply the change
+          apply:
+            file: insert-update-1.yaml
+        - description: Wait for a reconcile after the change, or for the CR to go Terminal
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
+        - description: Fail if the CR is Terminal
+          error:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - status: 'True'
+        - description: Check AWS's entries, and how many times they changed
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: VERSION
+                value: ($version)
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              jq -n --argjson before "$VERSION" \
+                --argjson after "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --query 'PrefixLists[0].Version')" \
+                --argjson cidrs "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id "$AWS_ID" --query 'sort(Entries[].Cidr)')" \
+                '{versionChange: ($after - $before), cidrs: $cidrs}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                versionChange: 1
+                cidrs:
+                  - 10.0.0.0/24
+                  - 10.0.1.0/24
+                  - 10.0.2.0/24
+                  - 192.168.1.0/24
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    # One step per update: a script's outputs only last for its step, and the
+    # check compares the list's version from before and after the update. Each
+    # change to the entries adds one to it.
+    - name: update-2
+      description: 'Remove 10.0.2.0/24'
+      try:
+        - description: Record the list's version once AWS has finished changing it
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              set -eu
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].Version'
+            outputs:
+              - name: version
+                value: (trim_space($stdout))
+        - description: Apply the change
+          apply:
+            file: insert-update-2.yaml
+        - description: Wait for a reconcile after the change, or for the CR to go Terminal
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
+        - description: Fail if the CR is Terminal
+          error:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - status: 'True'
+        - description: Check AWS's entries, and how many times they changed
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: VERSION
+                value: ($version)
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              jq -n --argjson before "$VERSION" \
+                --argjson after "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --query 'PrefixLists[0].Version')" \
+                --argjson cidrs "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id "$AWS_ID" --query 'sort(Entries[].Cidr)')" \
+                '{versionChange: ($after - $before), cidrs: $cidrs}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                versionChange: 1
+                cidrs:
+                  - 10.0.0.0/24
+                  - 10.0.1.0/24
+                  - 192.168.1.0/24
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidPrefixListID.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: managed-prefix-list-entry-order-reorder
+spec:
+  description: 'ManagedPrefixList entries reordered and nothing else: no modification, and the CR stays Synced.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: ManagedPrefixList
+    - name: name
+      value: reorder
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: create
+      try:
+        - description: Create the ManagedPrefixList
+          apply:
+            file: reorder.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    # One step per update: a script's outputs only last for its step, and the
+    # check compares the list's version from before and after the update. Each
+    # change to the entries adds one to it.
+    - name: update-1
+      description: 'Reverse the entries'
+      try:
+        - description: Record the list's version once AWS has finished changing it
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              set -eu
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].Version'
+            outputs:
+              - name: version
+                value: (trim_space($stdout))
+        - description: Apply the change
+          apply:
+            file: reorder-update-1.yaml
+        - description: Wait for a reconcile after the change, or for the CR to go Terminal
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
+        - description: Fail if the CR is Terminal
+          error:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - status: 'True'
+        - description: Check AWS's entries, and how many times they changed
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: VERSION
+                value: ($version)
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              for i in $(seq 1 60); do
+                state=$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --output text --query 'PrefixLists[0].State')
+                case "$state" in *-complete) break ;; *-failed) echo "$state" >&2; exit 1 ;; esac
+                sleep 3
+              done
+              jq -n --argjson before "$VERSION" \
+                --argjson after "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids "$AWS_ID" --query 'PrefixLists[0].Version')" \
+                --argjson cidrs "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id "$AWS_ID" --query 'sort(Entries[].Cidr)')" \
+                '{versionChange: ($after - $before), cidrs: $cidrs}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                versionChange: 0
+                cidrs:
+                  - 10.0.0.0/24
+                  - 10.0.1.0/24
+                  - 192.168.1.0/24
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidPrefixListID.NotFound

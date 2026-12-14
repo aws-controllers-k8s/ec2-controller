@@ -1,0 +1,12 @@
+# Hand-written. Launched from a launch template that attaches a network interface made
+# before it, so the launch creates none.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: template-eni
+spec:
+  launchTemplate:
+    launchTemplateName: (join('', ['ack-chainsaw-', $suffix]))
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue

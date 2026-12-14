@@ -1,0 +1,25 @@
+# Hand-written. Two rules with the same protocol and ports; AWS returns one permission
+# holding both CIDRs.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: aggregation
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  ingressRules:
+    - fromPort: 8020
+      toPort: 8020
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 10.2.0.0/16
+          description: aggregation range A
+    - fromPort: 8020
+      toPort: 8020
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 10.3.0.0/16
+          description: aggregation range B

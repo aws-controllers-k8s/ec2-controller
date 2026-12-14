@@ -1,0 +1,202 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# SecurityGroups whose rules reference each other. A groupRef resolves only
+# once the group it names exists in AWS, so in a cycle no group can be created
+# with all its rules: the controller creates each group, then authorizes the
+# rules as their references resolve (customUpdateSecurityGroup, and
+# sdk_create_post_set_output). Deleting goes the other way: a group can't be
+# deleted while another group's rule references it, so the controller revokes
+# each group's rules first (sdk_delete_pre_build_request). The generated tests
+# create one resource under test, so they can't express a cycle.
+#
+# Replaces, from tests/test_security_group.py:
+#   - security-group-references-cycle: test_cyclic_ref
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-references-cycle
+spec:
+  description: 'Three SecurityGroups whose rules reference each other in a cycle: all Synced with every rule in AWS, stable, and all deleted.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: cycle-a
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: references-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the three SecurityGroups at once
+          apply:
+            file: cycle-a.yaml
+        - apply:
+            file: cycle-b.yaml
+        - apply:
+            file: cycle-c.yaml
+    - name: wait-synced-a
+      use:
+        template: ../../_templates/assert-synced.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-a
+    - name: wait-synced-b
+      use:
+        template: ../../_templates/assert-synced.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-b
+    - name: wait-synced-c
+      use:
+        template: ../../_templates/assert-synced.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-c
+    - name: check-aws
+      try:
+        - description: Each group's ingress and egress rule references the next group in the cycle
+          script:
+            env:
+              - name: A
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-a').status.id)
+              - name: B
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-b').status.id)
+              - name: C
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-c').status.id)
+            content: |-
+              set -eu
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              q='SecurityGroups[0].{ingress: IpPermissions[].UserIdGroupPairs[].GroupId, egress: IpPermissionsEgress[].UserIdGroupPairs[].GroupId}'
+              jq -n \
+                --argjson a "$(aws ec2 describe-security-groups --group-ids "$A" --query "$q")" \
+                --argjson b "$(aws ec2 describe-security-groups --group-ids "$B" --query "$q")" \
+                --argjson c "$(aws ec2 describe-security-groups --group-ids "$C" --query "$q")" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                a:
+                  ingress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-b').status.id)
+                  egress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-b').status.id)
+                b:
+                  ingress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-c').status.id)
+                  egress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-c').status.id)
+                c:
+                  ingress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-a').status.id)
+                  egress:
+                    - (x_k8s_get($client, $apiVersion, $kind, $namespace, 'cycle-a').status.id)
+    - name: check-stable-a
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-a
+            - name: controller
+              value: ack-ec2-controller
+    - name: check-stable-b
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-b
+            - name: controller
+              value: ack-ec2-controller
+    - name: check-stable-c
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: name
+              value: cycle-c
+            - name: controller
+              value: ack-ec2-controller
+    # Not the delete template: it deletes one CR and waits for it to be gone,
+    # but none of the three can go while the next still references it. All
+    # three are deleted at once, as a user deleting the set would.
+    - name: delete
+      try:
+        - description: Record the AWS IDs before the CRs are gone
+          script:
+            content: |-
+              kubectl get securitygroup cycle-a cycle-b cycle-c -n "$NAMESPACE" -o jsonpath='{.items[*].status.id}'
+            outputs:
+              - name: awsIDs
+                value: (trim_space($stdout))
+        - description: Delete the three CRs at once
+          script:
+            content: kubectl delete securitygroup cycle-a cycle-b cycle-c -n "$NAMESPACE" --wait=false
+        - description: Wait for cycle-a to be gone
+          wait:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: cycle-a
+            timeout: 10m
+            for:
+              deletion: {}
+        - description: Wait for cycle-b to be gone
+          wait:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: cycle-b
+            timeout: 10m
+            for:
+              deletion: {}
+        - description: Wait for cycle-c to be gone
+          wait:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: cycle-c
+            timeout: 10m
+            for:
+              deletion: {}
+        - description: Check the three groups are gone from AWS
+          script:
+            env:
+              - name: AWS_IDS
+                value: ($awsIDs)
+            content: |-
+              set -u
+              [ -n "$AWS_IDS" ] || { echo "no AWS IDs were recorded before deletion"; exit 0; }
+              for id in $AWS_IDS; do
+                if out=$(aws ec2 describe-security-groups --group-ids "$id" 2>&1); then
+                  echo "$id still exists"
+                else
+                  case "$out" in *InvalidGroup.NotFound*) ;; *) echo "$id: $out" ;; esac
+                fi
+              done
+            check:
+              ($error): null
+              ($stdout): ''
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)

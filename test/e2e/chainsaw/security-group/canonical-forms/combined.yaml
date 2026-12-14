@@ -1,0 +1,54 @@
+# Hand-written. Every form at once: a self-reference, protocol 6 with a non-canonical
+# CIDR, icmpv6 with no type or code, two rules AWS aggregates, all-protocols
+# egress and ESP egress.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: combined
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  ingressRules:
+    - fromPort: 443
+      toPort: 443
+      ipProtocol: tcp
+      userIDGroupPairs:
+        - description: self-referencing rule
+    - fromPort: 8006
+      toPort: 8006
+      ipProtocol: "6"
+      ipRanges:
+        - cidrIP: 172.16.5.9/16
+          description: numeric proto + non-canonical cidr
+    - ipProtocol: icmpv6
+      ipv6Ranges:
+        - cidrIPv6: ::/0
+          description: icmpv6 all types and codes
+    - fromPort: 9090
+      toPort: 9090
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 10.10.0.0/16
+          description: aggregation A
+    - fromPort: 9090
+      toPort: 9090
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 10.20.0.0/16
+          description: aggregation B
+  egressRules:
+    - fromPort: 0
+      toPort: 0
+      ipProtocol: "-1"
+      ipRanges:
+        - cidrIP: 0.0.0.0/0
+          description: allow all egress
+    - fromPort: -1
+      toPort: -1
+      ipProtocol: "50"
+      ipRanges:
+        - cidrIP: 10.0.0.0/8
+          description: allow ESP egress

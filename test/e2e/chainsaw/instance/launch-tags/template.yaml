@@ -1,0 +1,16 @@
+# Hand-written. Launched from a launch template, with no imageID, so the controller
+# can't tell whether the launch creates a volume or a network interface, and
+# tags neither.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: template
+spec:
+  launchTemplate:
+    launchTemplateName: (join('', ['ack-chainsaw-', $suffix]))
+  subnetRef:
+    from:
+      name: launch-tags-subnet
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue
