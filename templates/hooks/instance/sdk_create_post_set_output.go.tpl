@@ -7,6 +7,12 @@
 		ko.Spec.Tags = desired.ko.Spec.Tags
 	}
 
+	// RunInstances returns only the profile's ARN, if any. Keep the desired
+	// profile so the spec isn't overwritten after create.
+	if desired.ko.Spec.IAMInstanceProfile != nil {
+		ko.Spec.IAMInstanceProfile = desired.ko.Spec.IAMInstanceProfile.DeepCopy()
+	}
+
 	// SourceDestCheck cannot be set at launch; apply it after create.
 	if desired.ko.Spec.SourceDestCheckEnabled != nil {
 		ko.Spec.SourceDestCheckEnabled = desired.ko.Spec.SourceDestCheckEnabled
