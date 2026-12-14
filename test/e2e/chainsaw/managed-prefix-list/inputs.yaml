@@ -53,6 +53,14 @@ variants:
   - entries:
     - cidr: 10.0.0.0/24
       description: Internal network A, renamed
+  # Tags alone: added, changed, removed
+  - tags:
+    - key: Environment
+      value: Test
+  - tags:
+    - key: Environment
+      value: Development
+  - tags: []
 - name: resize-with-entries
   description: The size and the entries change in one update, which AWS doesn't take in one request
   create:

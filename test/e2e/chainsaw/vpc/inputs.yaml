@@ -30,6 +30,16 @@ variants:
   create:
     cidrBlocks: [10.0.0.0/16]
     disallowSecurityGroupDefaultRules: true
+# test_vpc.py's test_disallow_default_security_group_rule: the same at create,
+# with every attribute set, which also keeps clear of the unset-attribute bug
+- name: disallowed-full
+  description: Default security group rules removed at create, with every attribute set
+  create:
+    cidrBlocks: [10.0.0.0/16]
+    enableDNSSupport: true
+    enableDNSHostnames: false
+    enableNetworkAddressUsageMetrics: false
+    disallowSecurityGroupDefaultRules: true
 - name: dedicated
   description: Created with dedicated tenancy, which ModifyVpcTenancy can only change to default
   create:
@@ -75,4 +85,5 @@ skip:
     ipv6NetmaskLength: "create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable"
     ipv6Pool: "create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable"
   stability:
+    vpc-disallowed-full: "unset instanceTenancy is never late-initialized, so it never stops differing from AWS's default and every reconcile updates (aws-controllers-k8s/community#3244)"
     vpc: "disallowSecurityGroupDefaultRules: false never stops differing once AWS has deleted the rules (aws-controllers-k8s/community#3162), and a removed CIDR block is still read back while AWS lists it as disassociated (aws-controllers-k8s/community#3246), so every reconcile updates"

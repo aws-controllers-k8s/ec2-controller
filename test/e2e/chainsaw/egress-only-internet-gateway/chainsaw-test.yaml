@@ -8,6 +8,9 @@
 #   - vpcRef
 # Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again):
 #   - egress-only-internet-gateway-adoption: the read never sets spec.vpcID, so the adopted gateway never syncs (aws-controllers-k8s/community#3170)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateEgressOnlyInternetGateway, not the generated update
+#   - hooks change the create: sdk_create_post_build_request
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -28,11 +31,65 @@ spec:
     - name: idPath
       value: '{.status.id}'
   steps:
-    - name: create
+    - name: dependencies
       try:
         - description: Create the VPC eigw-vpc it depends on
           apply:
             file: dependency-eigw-vpc.yaml
+        - description: Create the VPC eigw-vpc-other it depends on
+          apply:
+            file: dependency-eigw-vpc-other.yaml
+        - description: Create the EgressOnlyInternetGateway eigw-other it depends on
+          apply:
+            file: dependency-eigw-other.yaml
+        - description: Wait for VPC eigw-vpc to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for VPC eigw-vpc-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for EgressOnlyInternetGateway eigw-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: EgressOnlyInternetGateway
+              metadata:
+                name: eigw-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: values
+      try:
+        - description: Work out the values the specs use
+          script:
+            env:
+              - name: SUFFIX
+                value: ($suffix)
+            content: |
+              set -eu
+              export SUFFIX NAMESPACE AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+              kubectl create configmap ack-test-values -n "$NAMESPACE" >/dev/null
+
+              OTHER_EIGW_ID=$(sh -euc 'kubectl get egressonlyinternetgateway eigw-other -n $NAMESPACE -o jsonpath='\''{.status.id}'\''') || { echo "value OTHER_EIGW_ID: command failed" >&2; exit 1; }
+              [ -n "$OTHER_EIGW_ID" ] || { echo "value OTHER_EIGW_ID: command printed nothing" >&2; exit 1; }
+              export OTHER_EIGW_ID
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_EIGW_ID" '{data: {OTHER_EIGW_ID: $v}}')" >/dev/null
+    - name: create
+      try:
         - description: Create the EgressOnlyInternetGateway
           apply:
             file: egress-only-internet-gateway.yaml
@@ -48,11 +105,13 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0]')" \
                 '$ARGS.named'
             check:
@@ -89,11 +148,13 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0]')" \
                 '$ARGS.named'
             check:
@@ -132,11 +193,13 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0]')" \
                 '$ARGS.named'
             check:
@@ -191,11 +254,65 @@ spec:
     - name: idPath
       value: '{.status.id}'
   steps:
-    - name: create
+    - name: dependencies
       try:
         - description: Create the VPC eigw-vpc it depends on
           apply:
             file: dependency-eigw-vpc.yaml
+        - description: Create the VPC eigw-vpc-other it depends on
+          apply:
+            file: dependency-eigw-vpc-other.yaml
+        - description: Create the EgressOnlyInternetGateway eigw-other it depends on
+          apply:
+            file: dependency-eigw-other.yaml
+        - description: Wait for VPC eigw-vpc to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for VPC eigw-vpc-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for EgressOnlyInternetGateway eigw-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: EgressOnlyInternetGateway
+              metadata:
+                name: eigw-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: values
+      try:
+        - description: Work out the values the specs use
+          script:
+            env:
+              - name: SUFFIX
+                value: ($suffix)
+            content: |
+              set -eu
+              export SUFFIX NAMESPACE AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+              kubectl create configmap ack-test-values -n "$NAMESPACE" >/dev/null
+
+              OTHER_EIGW_ID=$(sh -euc 'kubectl get egressonlyinternetgateway eigw-other -n $NAMESPACE -o jsonpath='\''{.status.id}'\''') || { echo "value OTHER_EIGW_ID: command failed" >&2; exit 1; }
+              [ -n "$OTHER_EIGW_ID" ] || { echo "value OTHER_EIGW_ID: command printed nothing" >&2; exit 1; }
+              export OTHER_EIGW_ID
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_EIGW_ID" '{data: {OTHER_EIGW_ID: $v}}')" >/dev/null
+    - name: create
+      try:
         - description: Create the EgressOnlyInternetGateway
           apply:
             file: egress-only-internet-gateway-untagged.yaml
@@ -211,6 +328,8 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
@@ -244,11 +363,13 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0]')" \
                 '$ARGS.named'
             check:
@@ -306,11 +427,65 @@ spec:
     - name: idPath
       value: '{.status.id}'
   steps:
-    - name: create-source
+    - name: dependencies
       try:
         - description: Create the VPC eigw-vpc it depends on
           apply:
             file: dependency-eigw-vpc.yaml
+        - description: Create the VPC eigw-vpc-other it depends on
+          apply:
+            file: dependency-eigw-vpc-other.yaml
+        - description: Create the EgressOnlyInternetGateway eigw-other it depends on
+          apply:
+            file: dependency-eigw-other.yaml
+        - description: Wait for VPC eigw-vpc to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for VPC eigw-vpc-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: eigw-vpc-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+        - description: Wait for EgressOnlyInternetGateway eigw-other to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: EgressOnlyInternetGateway
+              metadata:
+                name: eigw-other
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: values
+      try:
+        - description: Work out the values the specs use
+          script:
+            env:
+              - name: SUFFIX
+                value: ($suffix)
+            content: |
+              set -eu
+              export SUFFIX NAMESPACE AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+              kubectl create configmap ack-test-values -n "$NAMESPACE" >/dev/null
+
+              OTHER_EIGW_ID=$(sh -euc 'kubectl get egressonlyinternetgateway eigw-other -n $NAMESPACE -o jsonpath='\''{.status.id}'\''') || { echo "value OTHER_EIGW_ID: command failed" >&2; exit 1; }
+              [ -n "$OTHER_EIGW_ID" ] || { echo "value OTHER_EIGW_ID: command printed nothing" >&2; exit 1; }
+              export OTHER_EIGW_ID
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_EIGW_ID" '{data: {OTHER_EIGW_ID: $v}}')" >/dev/null
+    - name: create-source
+      try:
         - description: Create a EgressOnlyInternetGateway to adopt, through a CR with deletion-policy retain
           apply:
             file: egress-only-internet-gateway-adopt-source.yaml
@@ -359,11 +534,13 @@ spec:
                 value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'EgressOnlyInternetGateway', $namespace, $name).status.id)
               - name: SUFFIX
                 value: ($suffix)
+              - name: OTHER_EIGW_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_EIGW_ID)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeEgressOnlyInternetGateways "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-egress-only-internet-gateways --egress-only-internet-gateway-ids $AWS_ID --query 'EgressOnlyInternetGateways[0]')" \
                 '$ARGS.named'
             check:

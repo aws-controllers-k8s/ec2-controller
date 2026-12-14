@@ -67,18 +67,15 @@ updates:
   - key: updatedtagkey
     value: updatedtagvalue
 - tags: []
+# test_flow_logs.py's test_terminal_condition_invalid_parameter: an S3 flow log
+# with no destination. generator.yaml makes InvalidParameter Terminal
 invalid:
   spec:
     resourceID: $VPC_ID
     resourceType: VPC
     trafficType: ALL
     logDestinationType: s3
-    logDestination: arn:aws:s3:::$BUCKET
-    # Valid values are 60 and 600, which the CRD doesn't enforce
-    maxAggregationInterval: 30
-  # generator.yaml makes InvalidParameter and InvalidParameterValue Terminal.
-  # The exact message isn't confirmed yet.
-  message: InvalidParameter
+  message: "InvalidParameter: LogDestination can't be empty"
 # Describe returns an empty list, not an error, once it's gone
 deleted: "length(FlowLogs) == `0`"
 # FlowLog's adoption hook (templates/hooks/flow_log/

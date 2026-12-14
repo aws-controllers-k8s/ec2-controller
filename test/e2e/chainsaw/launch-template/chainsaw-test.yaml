@@ -15,6 +15,11 @@
 #   - launch-template: the configured not-found code doesn't match what AWS returns for a missing ID, so the delete never sees the template gone (aws-controllers-k8s/community#3172)
 #   - launch-template-adoption: the read never sets spec.name, so the adopted template goes Terminal (aws-controllers-k8s/community#3169)
 #   - launch-template-minimal: the configured not-found code doesn't match what AWS returns for a missing ID, so the delete never sees the template gone (aws-controllers-k8s/community#3172)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - hooks change what's read back from AWS: sdk_read_many_post_build_request, sdk_read_many_post_request, sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request
+#   - hooks change the update: sdk_update_pre_build_request
+#   - hooks change adoption: pre_populate_resource_from_annotation
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -57,7 +62,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson data "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData.{instanceType: InstanceType, metadataOptions: MetadataOptions.{httpPutResponseHopLimit: HttpPutResponseHopLimit, httpTokens: HttpTokens}, monitoring: Monitoring.{enabled: Enabled}}' | jq -c 'del(.. | nulls)')" \
                 --argjson versionDescription "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].VersionDescription')" \
                 '$ARGS.named'
@@ -120,7 +125,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson data "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData.{instanceType: InstanceType, metadataOptions: MetadataOptions.{httpPutResponseHopLimit: HttpPutResponseHopLimit, httpTokens: HttpTokens}, monitoring: Monitoring.{enabled: Enabled}}' | jq -c 'del(.. | nulls)')" \
                 --argjson versionDescription "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].VersionDescription')" \
                 '$ARGS.named'
@@ -169,7 +174,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson data "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData.{instanceType: InstanceType, metadataOptions: MetadataOptions.{httpPutResponseHopLimit: HttpPutResponseHopLimit, httpTokens: HttpTokens}, monitoring: Monitoring.{enabled: Enabled}}' | jq -c 'del(.. | nulls)')" \
                 --argjson defaultVersion "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].LatestVersionNumber == LaunchTemplates[0].DefaultVersionNumber && LaunchTemplates[0].DefaultVersionNumber || `-1`')" \
                 --argjson versionDescription "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].VersionDescription')" \
@@ -220,7 +225,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson data "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData.{instanceType: InstanceType, metadataOptions: MetadataOptions.{httpPutResponseHopLimit: HttpPutResponseHopLimit, httpTokens: HttpTokens}, monitoring: Monitoring.{enabled: Enabled}}' | jq -c 'del(.. | nulls)')" \
                 --argjson defaultVersion "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].LatestVersionNumber == LaunchTemplates[0].DefaultVersionNumber && LaunchTemplates[0].DefaultVersionNumber || `-1`')" \
                 --argjson versionDescription "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].VersionDescription')" \
@@ -424,7 +429,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeLaunchTemplates "$(aws ec2 describe-launch-templates --launch-template-ids $AWS_ID --query 'LaunchTemplates[0].{name: LaunchTemplateName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson data "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].LaunchTemplateData.{instanceType: InstanceType, metadataOptions: MetadataOptions.{httpPutResponseHopLimit: HttpPutResponseHopLimit, httpTokens: HttpTokens}, monitoring: Monitoring.{enabled: Enabled}}' | jq -c 'del(.. | nulls)')" \
                 --argjson versionDescription "$(aws ec2 describe-launch-template-versions --launch-template-id $AWS_ID --versions '$Latest' --query 'LaunchTemplateVersions[0].VersionDescription')" \
                 '$ARGS.named'

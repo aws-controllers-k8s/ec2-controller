@@ -21,18 +21,38 @@ create:
     value: initialtagvalue
 # AWS can't change a DHCP option set's configurations, so no update changes
 # dhcpConfigurations
+# The VPC and the tags change in separate updates: changing both in one
+# update reverts the tags (the vpc-and-tags variant)
 updates:
 # Associate with the VPC
 - vpcRefs:
   - from:
       name: dhcp-vpc
-  tags:
+- tags:
   - key: updatedtagkey
     value: updatedtagvalue
 # Disassociate
 - vpcRefs: []
-  tags: []
+- tags: []
 variants:
+- name: vpc-and-tags
+  description: The VPC and the tags changed in one update
+  create:
+    dhcpConfigurations:
+    - key: domain-name
+      values: [ack-example.com]
+    tags:
+    - key: initialtagkey
+      value: initialtagvalue
+  updates:
+  - vpcRefs:
+    - from:
+        name: dhcp-vpc
+    tags:
+    - key: updatedtagkey
+      value: updatedtagvalue
+  - vpcRefs: []
+    tags: []
 - name: attached
   description: Associated with a VPC at create
   create:
@@ -68,6 +88,6 @@ checks:
 # to run it again.
 skip:
   tests:
-    dhcp-options: "changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)"
+    dhcp-options-vpc-and-tags: "changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)"
   updates:
     dhcpConfigurations: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"

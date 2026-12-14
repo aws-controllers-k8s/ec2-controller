@@ -5,11 +5,16 @@ metadata:
   name: vpc-endpoint-service-configuration
 spec:
   acceptanceRequired: true
-  allowedPrincipals: []
+  allowedPrincipals:
+    - (join('', ['arn:aws:iam::', x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.ACCOUNT_ID, ':root']))
+    - '*'
   networkLoadBalancerARNs:
     - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN]))
   supportedIPAddressTypes:
     - ipv4
   supportedRegions:
     - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION]))
-  tags: []
+    - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION]))
+  tags:
+    - key: updatedtagkey
+      value: updatedtagvalue

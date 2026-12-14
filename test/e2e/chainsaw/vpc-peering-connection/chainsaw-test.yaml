@@ -19,6 +19,10 @@
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - vpc-peering-connection: the read puts the accepter's allowDNSResolutionFromRemoteVPC into the wrong field, so it never matches and every reconcile updates (aws-controllers-k8s/community#3171)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - hooks change the update: sdk_update_pre_build_request
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -66,7 +70,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson acceptRequest "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].Status.Code == `"active"`')" \
                 --argjson resource "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0]')" \
                 '$ARGS.named'
@@ -114,7 +118,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson acceptRequest "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].Status.Code == `"active"`')" \
                 --argjson resource "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0]')" \
                 '$ARGS.named'
@@ -162,7 +166,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson acceptRequest "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].Status.Code == `"active"`')" \
                 --argjson resource "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0]')" \
                 '$ARGS.named'
@@ -393,7 +397,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCPeeringConnections "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson acceptRequest "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0].Status.Code == `"active"`')" \
                 --argjson resource "$(aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID --query 'VpcPeeringConnections[0]')" \
                 '$ARGS.named'

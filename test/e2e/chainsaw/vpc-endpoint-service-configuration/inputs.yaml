@@ -112,6 +112,9 @@ values:
 # vpce:AllowMultiRegion permission on the test role
 - name: OTHER_REGION
   command: '[ "$AWS_REGION" = us-east-1 ] && echo us-east-2 || echo us-east-1'
+# A third, for replacing one region with another
+- name: THIRD_REGION
+  command: '[ "$AWS_REGION" = eu-west-1 ] && echo eu-west-2 || echo eu-west-1'
 create:
   networkLoadBalancerARNs:
   - $NLB_ARN
@@ -141,6 +144,10 @@ updates:
 - supportedRegions:
   - $HOME_REGION
   - $OTHER_REGION
+# One region replaced with another
+- supportedRegions:
+  - $HOME_REGION
+  - $THIRD_REGION
 - supportedRegions:
   - $HOME_REGION
   allowedPrincipals: []
@@ -152,6 +159,16 @@ updates:
   - $NLB_ARN
   - $NLB_ARN_2
 variants:
+- name: regions-at-create
+  description: Offered in another region from create
+  create:
+    networkLoadBalancerARNs:
+    - $NLB_ARN
+    acceptanceRequired: false
+    supportedIPAddressTypes: [ipv4]
+    supportedRegions:
+    - $HOME_REGION
+    - $OTHER_REGION
 - name: gateway
   description: Gateway load balancers instead of network ones; a service has one kind or the other
   create:

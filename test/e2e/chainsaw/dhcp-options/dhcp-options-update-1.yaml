@@ -13,8 +13,8 @@ spec:
         - 10.2.5.1
         - 10.2.5.2
   tags:
-    - key: updatedtagkey
-      value: updatedtagvalue
+    - key: initialtagkey
+      value: initialtagvalue
   vpcRefs:
     - from:
         name: dhcp-vpc

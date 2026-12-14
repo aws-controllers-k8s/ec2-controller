@@ -2,6 +2,7 @@
 # Edit inputs.yaml and regenerate instead.
 #
 # Create variants, each with its own test:
+#   - vpc-endpoint-service-configuration-regions-at-create
 #   - vpc-endpoint-service-configuration-gateway
 # Checked in AWS:
 #   - acceptanceRequired
@@ -18,6 +19,13 @@
 #   - supportedIPAddressTypes: never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - vpc-endpoint-service-configuration-gateway: unset supportedRegions never stops differing from AWS's empty list, so every reconcile updates (aws-controllers-k8s/community#3244)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - hooks change the spec's comparison with AWS (the stability check covers it): delta_pre_compare
+#   - hooks change what's read back from AWS: sdk_read_many_post_build_request, sdk_read_many_post_set_output, sdk_read_many_pre_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - hooks change the update: sdk_update_pre_build_request
+#   - hooks change the delete: sdk_delete_post_build_request, sdk_delete_post_request
+#   - supportedRegions: compare.is_ignored: the generated comparison leaves it out, so a hook compares it, or nothing does; the inputs set it and change it
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -134,6 +142,11 @@ spec:
               [ -n "$OTHER_REGION" ] || { echo "value OTHER_REGION: command printed nothing" >&2; exit 1; }
               export OTHER_REGION
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_REGION" '{data: {OTHER_REGION: $v}}')" >/dev/null
+
+              THIRD_REGION=$(sh -euc '[ "$AWS_REGION" = eu-west-1 ] && echo eu-west-2 || echo eu-west-1') || { echo "value THIRD_REGION: command failed" >&2; exit 1; }
+              [ -n "$THIRD_REGION" ] || { echo "value THIRD_REGION: command printed nothing" >&2; exit 1; }
+              export THIRD_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$THIRD_REGION" '{data: {THIRD_REGION: $v}}')" >/dev/null
       cleanup:
         - description: Clean up what the values' commands created
           script:
@@ -197,11 +210,13 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
                 '$ARGS.named'
             check:
@@ -271,11 +286,13 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
                 '$ARGS.named'
             check:
@@ -346,11 +363,13 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
                 --argjson supportedRegions "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query "ServiceConfigurations[0].SupportedRegions[?ServiceState=='Available' || ServiceState=='Pending'].Region" | jq -c --arg h "$HOME_REGION" '[.[] | select(. == $h)] + ([.[] | select(. != $h)] | sort)')" \
                 '$ARGS.named'
@@ -381,7 +400,7 @@ spec:
             kind: VPCEndpointServiceConfiguration
             name: ($name)
     - name: update-3
-      description: Change allowedPrincipals, supportedRegions, tags
+      description: Change supportedRegions
       use:
         template: ../_templates/apply-and-wait-reconciled.yaml
         with:
@@ -425,11 +444,94 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
+                --argjson supportedRegions "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query "ServiceConfigurations[0].SupportedRegions[?ServiceState=='Available' || ServiceState=='Pending'].Region" | jq -c --arg h "$HOME_REGION" '[.[] | select(. == $h)] + ([.[] | select(. != $h)] | sort)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                allowedPrincipals:
+                  - '*'
+                  - (join('', ['arn:aws:iam::', x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.ACCOUNT_ID, ':root']))
+                describeVPCEndpointServiceConfigurations:
+                  acceptanceRequired: true
+                  networkLoadBalancerARNs:
+                    - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN]))
+                  supportedIPAddressTypes:
+                    - ipv4
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: updatedtagkey
+                      Value: updatedtagvalue
+                supportedRegions:
+                  - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION]))
+                  - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION]))
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: VPCEndpointServiceConfiguration
+            name: ($name)
+    - name: update-4
+      description: Change allowedPrincipals, supportedRegions, tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: vpc-endpoint-service-configuration-update-4.yaml
+    - name: check-update-4
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPCEndpointServiceConfiguration', $namespace, $name).status.serviceID)
+              - name: SUFFIX
+                value: ($suffix)
+              - name: ACCOUNT_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.ACCOUNT_ID)
+              - name: VPC_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_ID)
+              - name: VPC_IPV6_CIDR
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_IPV6_CIDR)
+              - name: AZ_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AZ_A)
+              - name: AZ_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AZ_B)
+              - name: SUBNET_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SUBNET_A)
+              - name: SUBNET_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SUBNET_B)
+              - name: LOAD_BALANCERS
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.LOAD_BALANCERS)
+              - name: NLB_ARN
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN)
+              - name: NLB_ARN_2
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN_2)
+              - name: GWLB_ARN
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.GWLB_ARN)
+              - name: GWLB_ARN_2
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.GWLB_ARN_2)
+              - name: HOME_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
+              - name: OTHER_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
                 --argjson supportedRegions "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query "ServiceConfigurations[0].SupportedRegions[?ServiceState=='Available' || ServiceState=='Pending'].Region" | jq -c --arg h "$HOME_REGION" '[.[] | select(. == $h)] + ([.[] | select(. != $h)] | sort)')" \
                 '$ARGS.named'
@@ -449,6 +551,231 @@ spec:
                   tags: []
                 supportedRegions:
                   - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION]))
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: VPCEndpointServiceConfiguration
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidVpcEndpointServiceId.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: vpc-endpoint-service-configuration-regions-at-create
+spec:
+  description: 'VPCEndpointServiceConfiguration lifecycle, variant regions-at-create: Offered in another region from create.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: VPCEndpointServiceConfiguration
+    - name: name
+      value: vpc-endpoint-service-configuration-regions-at-create
+    - name: idPath
+      value: '{.status.serviceID}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC vpces-vpc it depends on
+          apply:
+            file: dependency-vpces-vpc.yaml
+        - description: Wait for VPC vpces-vpc to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: vpces-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: values
+      try:
+        - description: Work out the values the specs use
+          script:
+            env:
+              - name: SUFFIX
+                value: ($suffix)
+            content: |
+              set -eu
+              export SUFFIX NAMESPACE AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+              kubectl create configmap ack-test-values -n "$NAMESPACE" >/dev/null
+
+              ACCOUNT_ID=$(sh -euc 'aws sts get-caller-identity --query Account --output text') || { echo "value ACCOUNT_ID: command failed" >&2; exit 1; }
+              [ -n "$ACCOUNT_ID" ] || { echo "value ACCOUNT_ID: command printed nothing" >&2; exit 1; }
+              export ACCOUNT_ID
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$ACCOUNT_ID" '{data: {ACCOUNT_ID: $v}}')" >/dev/null
+
+              VPC_ID=$(sh -euc 'kubectl get vpc vpces-vpc -n $NAMESPACE -o jsonpath='\''{.status.vpcID}'\''') || { echo "value VPC_ID: command failed" >&2; exit 1; }
+              [ -n "$VPC_ID" ] || { echo "value VPC_ID: command printed nothing" >&2; exit 1; }
+              export VPC_ID
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_ID" '{data: {VPC_ID: $v}}')" >/dev/null
+
+              VPC_IPV6_CIDR=$(sh -euc 'for i in $(seq 1 30); do cidr=$(kubectl get vpc vpces-vpc -n $NAMESPACE -o jsonpath='\''{.status.ipv6CIDRBlockAssociationSet[0].ipv6CIDRBlock}'\''); [ -n "$cidr" ] && echo "$cidr" && exit 0; sleep 2; done; exit 1') || { echo "value VPC_IPV6_CIDR: command failed" >&2; exit 1; }
+              [ -n "$VPC_IPV6_CIDR" ] || { echo "value VPC_IPV6_CIDR: command printed nothing" >&2; exit 1; }
+              export VPC_IPV6_CIDR
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$VPC_IPV6_CIDR" '{data: {VPC_IPV6_CIDR: $v}}')" >/dev/null
+
+              AZ_A=$(sh -euc 'aws ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone --query '\''sort(AvailabilityZones[].ZoneName)[0]'\'' --output text') || { echo "value AZ_A: command failed" >&2; exit 1; }
+              [ -n "$AZ_A" ] || { echo "value AZ_A: command printed nothing" >&2; exit 1; }
+              export AZ_A
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ_A" '{data: {AZ_A: $v}}')" >/dev/null
+
+              AZ_B=$(sh -euc 'aws ec2 describe-availability-zones --filters Name=state,Values=available Name=zone-type,Values=availability-zone --query '\''sort(AvailabilityZones[].ZoneName)[1]'\'' --output text') || { echo "value AZ_B: command failed" >&2; exit 1; }
+              [ -n "$AZ_B" ] || { echo "value AZ_B: command printed nothing" >&2; exit 1; }
+              export AZ_B
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$AZ_B" '{data: {AZ_B: $v}}')" >/dev/null
+
+              SUBNET_A=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_A --cidr-block 10.0.1.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[1])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_A: command failed" >&2; exit 1; }
+              [ -n "$SUBNET_A" ] || { echo "value SUBNET_A: command printed nothing" >&2; exit 1; }
+              export SUBNET_A
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_A" '{data: {SUBNET_A: $v}}')" >/dev/null
+
+              SUBNET_B=$(sh -euc 'aws ec2 create-subnet --vpc-id $VPC_ID --availability-zone $AZ_B --cidr-block 10.0.2.0/24 --ipv6-cidr-block "$(python3 -c "import ipaddress; print(list(ipaddress.IPv6Network('\''$VPC_IPV6_CIDR'\'').subnets(new_prefix=64))[2])")" --tag-specifications "ResourceType=subnet,Tags=[{Key=services.k8s.aws/namespace,Value=$NAMESPACE}]" --query Subnet.SubnetId --output text') || { echo "value SUBNET_B: command failed" >&2; exit 1; }
+              [ -n "$SUBNET_B" ] || { echo "value SUBNET_B: command printed nothing" >&2; exit 1; }
+              export SUBNET_B
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$SUBNET_B" '{data: {SUBNET_B: $v}}')" >/dev/null
+
+              LOAD_BALANCERS=$(sh -euc 'export AWS_RETRY_MODE=adaptive AWS_MAX_ATTEMPTS=10; tags="Key=services.k8s.aws/namespace,Value=$NAMESPACE"; arns=""; undo() { for a in $arns; do aws elbv2 delete-load-balancer --load-balancer-arn "$a" || true; done; exit 1; }; make() { a=$(aws elbv2 create-load-balancer --tags $tags --subnets $SUBNET_A $SUBNET_B "$@" --query '\''LoadBalancers[0].LoadBalancerArn'\'' --output text) || undo; arns="$arns $a"; }; make --name ack-chainsaw-n1-$SUFFIX --type network --scheme internal --ip-address-type dualstack; make --name ack-chainsaw-n2-$SUFFIX --type network --scheme internal --ip-address-type dualstack; make --name ack-chainsaw-g1-$SUFFIX --type gateway; make --name ack-chainsaw-g2-$SUFFIX --type gateway; aws elbv2 wait load-balancer-available --load-balancer-arns $arns || undo; echo $arns') || { echo "value LOAD_BALANCERS: command failed" >&2; exit 1; }
+              [ -n "$LOAD_BALANCERS" ] || { echo "value LOAD_BALANCERS: command printed nothing" >&2; exit 1; }
+              export LOAD_BALANCERS
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$LOAD_BALANCERS" '{data: {LOAD_BALANCERS: $v}}')" >/dev/null
+
+              NLB_ARN=$(sh -euc 'echo "$LOAD_BALANCERS" | cut -d'\'' '\'' -f1') || { echo "value NLB_ARN: command failed" >&2; exit 1; }
+              [ -n "$NLB_ARN" ] || { echo "value NLB_ARN: command printed nothing" >&2; exit 1; }
+              export NLB_ARN
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$NLB_ARN" '{data: {NLB_ARN: $v}}')" >/dev/null
+
+              NLB_ARN_2=$(sh -euc 'echo "$LOAD_BALANCERS" | cut -d'\'' '\'' -f2') || { echo "value NLB_ARN_2: command failed" >&2; exit 1; }
+              [ -n "$NLB_ARN_2" ] || { echo "value NLB_ARN_2: command printed nothing" >&2; exit 1; }
+              export NLB_ARN_2
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$NLB_ARN_2" '{data: {NLB_ARN_2: $v}}')" >/dev/null
+
+              GWLB_ARN=$(sh -euc 'echo "$LOAD_BALANCERS" | cut -d'\'' '\'' -f3') || { echo "value GWLB_ARN: command failed" >&2; exit 1; }
+              [ -n "$GWLB_ARN" ] || { echo "value GWLB_ARN: command printed nothing" >&2; exit 1; }
+              export GWLB_ARN
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$GWLB_ARN" '{data: {GWLB_ARN: $v}}')" >/dev/null
+
+              GWLB_ARN_2=$(sh -euc 'echo "$LOAD_BALANCERS" | cut -d'\'' '\'' -f4') || { echo "value GWLB_ARN_2: command failed" >&2; exit 1; }
+              [ -n "$GWLB_ARN_2" ] || { echo "value GWLB_ARN_2: command printed nothing" >&2; exit 1; }
+              export GWLB_ARN_2
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$GWLB_ARN_2" '{data: {GWLB_ARN_2: $v}}')" >/dev/null
+
+              HOME_REGION=$(sh -euc 'echo "$AWS_REGION"') || { echo "value HOME_REGION: command failed" >&2; exit 1; }
+              [ -n "$HOME_REGION" ] || { echo "value HOME_REGION: command printed nothing" >&2; exit 1; }
+              export HOME_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$HOME_REGION" '{data: {HOME_REGION: $v}}')" >/dev/null
+
+              OTHER_REGION=$(sh -euc '[ "$AWS_REGION" = us-east-1 ] && echo us-east-2 || echo us-east-1') || { echo "value OTHER_REGION: command failed" >&2; exit 1; }
+              [ -n "$OTHER_REGION" ] || { echo "value OTHER_REGION: command printed nothing" >&2; exit 1; }
+              export OTHER_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_REGION" '{data: {OTHER_REGION: $v}}')" >/dev/null
+
+              THIRD_REGION=$(sh -euc '[ "$AWS_REGION" = eu-west-1 ] && echo eu-west-2 || echo eu-west-1') || { echo "value THIRD_REGION: command failed" >&2; exit 1; }
+              [ -n "$THIRD_REGION" ] || { echo "value THIRD_REGION: command printed nothing" >&2; exit 1; }
+              export THIRD_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$THIRD_REGION" '{data: {THIRD_REGION: $v}}')" >/dev/null
+      cleanup:
+        - description: Clean up what the values' commands created
+          script:
+            env:
+              - name: SUFFIX
+                value: ($suffix)
+            content: |
+              set -u
+              export SUFFIX NAMESPACE AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-}}"
+              eval "$(kubectl get configmap ack-test-values -n "$NAMESPACE" -o json 2>/dev/null | jq -r '.data // {} | to_entries[] | "export \(.key)=\(.value | @sh)"')"
+              failed=0
+
+              if [ -n "${LOAD_BALANCERS:-}" ]; then sh -euc 'export AWS_RETRY_MODE=adaptive AWS_MAX_ATTEMPTS=10; for arn in $LOAD_BALANCERS; do aws elbv2 delete-load-balancer --load-balancer-arn "$arn"; done; aws elbv2 wait load-balancers-deleted --load-balancer-arns $LOAD_BALANCERS' || { echo "cleanup of LOAD_BALANCERS failed" >&2; failed=1; }; fi
+
+              if [ -n "${SUBNET_B:-}" ]; then sh -euc 'for i in $(seq 1 30); do out=$(aws ec2 delete-subnet --subnet-id $SUBNET_B 2>&1) && exit 0; case "$out" in *DependencyViolation*) sleep 10 ;; *InvalidSubnetID.NotFound*) exit 0 ;; *) echo "$out" >&2; exit 1 ;; esac; done; echo "$out" >&2; exit 1' || { echo "cleanup of SUBNET_B failed" >&2; failed=1; }; fi
+
+              if [ -n "${SUBNET_A:-}" ]; then sh -euc 'for i in $(seq 1 30); do out=$(aws ec2 delete-subnet --subnet-id $SUBNET_A 2>&1) && exit 0; case "$out" in *DependencyViolation*) sleep 10 ;; *InvalidSubnetID.NotFound*) exit 0 ;; *) echo "$out" >&2; exit 1 ;; esac; done; echo "$out" >&2; exit 1' || { echo "cleanup of SUBNET_A failed" >&2; failed=1; }; fi
+              exit $failed
+    - name: create
+      try:
+        - description: Create the VPCEndpointServiceConfiguration
+          apply:
+            file: vpc-endpoint-service-configuration-regions-at-create.yaml
+    - name: wait-synced
+      use:
+        template: ../_templates/assert-synced.yaml
+    - name: check-created
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPCEndpointServiceConfiguration', $namespace, $name).status.serviceID)
+              - name: SUFFIX
+                value: ($suffix)
+              - name: ACCOUNT_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.ACCOUNT_ID)
+              - name: VPC_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_ID)
+              - name: VPC_IPV6_CIDR
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_IPV6_CIDR)
+              - name: AZ_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AZ_A)
+              - name: AZ_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AZ_B)
+              - name: SUBNET_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SUBNET_A)
+              - name: SUBNET_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SUBNET_B)
+              - name: LOAD_BALANCERS
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.LOAD_BALANCERS)
+              - name: NLB_ARN
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN)
+              - name: NLB_ARN_2
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN_2)
+              - name: GWLB_ARN
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.GWLB_ARN)
+              - name: GWLB_ARN_2
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.GWLB_ARN_2)
+              - name: HOME_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
+              - name: OTHER_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes}')" \
+                --argjson supportedRegions "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query "ServiceConfigurations[0].SupportedRegions[?ServiceState=='Available' || ServiceState=='Pending'].Region" | jq -c --arg h "$HOME_REGION" '[.[] | select(. == $h)] + ([.[] | select(. != $h)] | sort)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeVPCEndpointServiceConfigurations:
+                  acceptanceRequired: false
+                  networkLoadBalancerARNs:
+                    - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.NLB_ARN]))
+                  supportedIPAddressTypes:
+                    - ipv4
+                supportedRegions:
+                  - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION]))
+                  - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION]))
       catch:
         - describe:
             apiVersion: ec2.services.k8s.aws/v1alpha1
@@ -585,6 +912,11 @@ spec:
               [ -n "$OTHER_REGION" ] || { echo "value OTHER_REGION: command printed nothing" >&2; exit 1; }
               export OTHER_REGION
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_REGION" '{data: {OTHER_REGION: $v}}')" >/dev/null
+
+              THIRD_REGION=$(sh -euc '[ "$AWS_REGION" = eu-west-1 ] && echo eu-west-2 || echo eu-west-1') || { echo "value THIRD_REGION: command failed" >&2; exit 1; }
+              [ -n "$THIRD_REGION" ] || { echo "value THIRD_REGION: command printed nothing" >&2; exit 1; }
+              export THIRD_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$THIRD_REGION" '{data: {THIRD_REGION: $v}}')" >/dev/null
       cleanup:
         - description: Clean up what the values' commands created
           script:
@@ -648,6 +980,8 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
@@ -790,6 +1124,11 @@ spec:
               [ -n "$OTHER_REGION" ] || { echo "value OTHER_REGION: command printed nothing" >&2; exit 1; }
               export OTHER_REGION
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$OTHER_REGION" '{data: {OTHER_REGION: $v}}')" >/dev/null
+
+              THIRD_REGION=$(sh -euc '[ "$AWS_REGION" = eu-west-1 ] && echo eu-west-2 || echo eu-west-1') || { echo "value THIRD_REGION: command failed" >&2; exit 1; }
+              [ -n "$THIRD_REGION" ] || { echo "value THIRD_REGION: command printed nothing" >&2; exit 1; }
+              export THIRD_REGION
+              kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$THIRD_REGION" '{data: {THIRD_REGION: $v}}')" >/dev/null
       cleanup:
         - description: Clean up what the values' commands created
           script:
@@ -886,11 +1225,13 @@ spec:
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.HOME_REGION)
               - name: OTHER_REGION
                 value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.OTHER_REGION)
+              - name: THIRD_REGION
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.THIRD_REGION)
             content: |-
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCEndpointServiceConfigurations "$(aws ec2 describe-vpc-endpoint-service-configurations --service-ids $AWS_ID --query 'ServiceConfigurations[0].{acceptanceRequired: AcceptanceRequired, networkLoadBalancerARNs: NetworkLoadBalancerArns, supportedIPAddressTypes: SupportedIpAddressTypes, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson allowedPrincipals "$(aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID --query 'sort(AllowedPrincipals[].Principal)')" \
                 '$ARGS.named'
             check:

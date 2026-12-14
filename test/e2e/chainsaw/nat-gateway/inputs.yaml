@@ -63,6 +63,20 @@ variants:
     tags:
     - key: initialtagkey
       value: initialtagvalue
+- name: regional
+  description: A regional NAT gateway, given a VPC instead of a subnet
+  create:
+    availabilityMode: regional
+    vpcRef:
+      from:
+        name: nat-vpc
+    tags:
+    - key: initialtagkey
+      value: initialtagvalue
+  updates:
+  - tags:
+    - key: updatedtagkey
+      value: updatedtagvalue
 invalid:
   spec:
     connectivityType: private
@@ -81,6 +95,8 @@ checks:
 # create-only fields are marked is_immutable in generator.yaml. Drop an entry
 # to run it again.
 skip:
+  tests:
+    nat-gateway-regional: "needs a regional NAT gateway, which the test account isn't authorized for: CreateNatGateway fails with UnauthorizedOperation"
   updates:
     allocationID: "create-only for the primary address: only secondary addresses can be added, so it should be marked is_immutable"
     availabilityMode: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
