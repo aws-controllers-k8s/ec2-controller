@@ -20,6 +20,7 @@ import (
 	"time"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackerr "github.com/aws-controllers-k8s/runtime/pkg/errors"
 	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -382,6 +383,12 @@ func (rm *resourceManager) customUpdateVPC(
 		}
 	}
 
+	if delta.DifferentAt("Spec.InstanceTenancy") {
+		if err := rm.syncInstanceTenancy(ctx, desired, latest); err != nil {
+			return nil, err
+		}
+	}
+
 	if delta.DifferentAt("Spec.Tags") {
 		if err := tags.Sync(
 			ctx, rm.sdkapi, rm.metrics, *latest.ko.Status.VPCID,
@@ -397,6 +404,38 @@ func (rm *resourceManager) customUpdateVPC(
 // applyPrimaryCIDRBlockInCreateRequest populates
 // CreateVpcInput.CidrBlock field with the FIRST
 // CIDR block defined in the resource's Spec
+// syncInstanceTenancy changes the VPC's instance tenancy. ModifyVpcTenancy
+// can only change it to default, so a change to any other value is a
+// terminal error: the VPC has to be re-created. A spec without a tenancy
+// doesn't manage it.
+func (rm *resourceManager) syncInstanceTenancy(
+	ctx context.Context,
+	desired *resource,
+	latest *resource,
+) (err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.syncInstanceTenancy")
+	defer exit(err)
+
+	tenancy := desired.ko.Spec.InstanceTenancy
+	if tenancy == nil {
+		return nil
+	}
+	if *tenancy != string(svcsdktypes.VpcTenancyDefault) {
+		return ackerr.NewTerminalError(fmt.Errorf(
+			"instanceTenancy can only be changed to %q, not %q: re-create the VPC to use another tenancy",
+			svcsdktypes.VpcTenancyDefault, *tenancy,
+		))
+	}
+
+	_, err = rm.sdkapi.ModifyVpcTenancy(ctx, &svcsdk.ModifyVpcTenancyInput{
+		VpcId:           latest.ko.Status.VPCID,
+		InstanceTenancy: svcsdktypes.VpcTenancyDefault,
+	})
+	rm.metrics.RecordAPICall("UPDATE", "ModifyVpcTenancy", err)
+	return err
+}
+
 func applyPrimaryCIDRBlockInCreateRequest(r *resource,
 	input *svcsdk.CreateVpcInput) {
 	if len(r.ko.Spec.CIDRBlocks) > 0 {
