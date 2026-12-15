@@ -24,8 +24,6 @@
 #   - placementGroupARN: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - startDate: only a future-dated reservation can change it, and those have a large minimum size
 #   - tenancy: create-only: no EC2 call changes it after create, so it should be marked is_immutable
-# Notes:
-#   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -66,10 +64,27 @@ spec:
               export END_DATE
               kubectl patch configmap ack-test-values -n "$NAMESPACE" --type merge -p "$(jq -n --arg v "$END_DATE" '{data: {END_DATE: $v}}')" >/dev/null
     - name: create
+      bindings:
+        - name: terminalMessage
+          value: 'InvalidParameterValue: 0 is an invalid value for InstanceCount. InstanceCount must be between 1 and 1000.'
       try:
         - description: Create the CapacityReservation
           apply:
             file: capacity-reservation.yaml
+        - description: Create a CapacityReservation with an invalid spec
+          apply:
+            file: capacity-reservation-invalid.yaml
+        - description: Check the invalid CapacityReservation is Terminal
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: CapacityReservation
+              metadata:
+                name: capacity-reservation-invalid
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - (contains(message, $terminalMessage)): true
+                    status: "True"
     - name: wait-synced
       use:
         template: ../_templates/assert-synced.yaml
