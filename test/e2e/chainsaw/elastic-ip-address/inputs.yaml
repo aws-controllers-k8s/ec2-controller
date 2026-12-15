@@ -19,9 +19,17 @@ variants:
     - key: initialtagkey
       value: initialtagvalue
 invalid:
+- name: bad-pool
   spec:
     publicIPv4Pool: InvalidIpV4Address
   message: "InvalidParameterValue: invalid value for parameter pool: InvalidIpV4Address"
+# As in test_elastic_ip_address.py's
+# test_terminal_condition_invalid_parameter_combination
+- name: address-with-pool
+  spec:
+    address: 52.27.68.220
+    publicIPv4Pool: amazon
+  message: "InvalidParameterCombination: The parameter PublicIpv4Pool cannot be used with the parameter Address"
 # Not declared in generator.yaml
 notFoundCode: InvalidAllocationID.NotFound
 

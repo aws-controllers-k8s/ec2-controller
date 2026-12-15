@@ -243,12 +243,22 @@ variants:
   updates:
   - ipAddressType: dualstack
   - ipAddressType: ipv4
+# As in test_vpc_endpoint.py's test_terminal_condition_* tests
 invalid:
+- name: malformed-vpc
   spec:
     serviceName: com.amazonaws.$REGION.s3
     vpcEndpointType: Gateway
     vpcID: MalformedVpcId
   message: "InvalidVpcId.Malformed: Invalid Id: 'MalformedVpcId'"
+- name: unknown-service
+  spec:
+    serviceName: InvalidService
+    vpcEndpointType: Gateway
+    vpcRef:
+      from:
+        name: vpce-vpc
+  message: "InvalidServiceName: The Vpc Endpoint Service 'InvalidService' does not exist"
 # Not declared in generator.yaml
 notFoundCode: InvalidVpcEndpointId.NotFound
 checks:

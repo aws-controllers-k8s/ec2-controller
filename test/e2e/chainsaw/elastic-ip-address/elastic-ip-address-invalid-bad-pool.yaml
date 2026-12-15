@@ -2,6 +2,6 @@
 apiVersion: ec2.services.k8s.aws/v1alpha1
 kind: ElasticIPAddress
 metadata:
-  name: elastic-ip-address-invalid
+  name: elastic-ip-address-invalid-bad-pool
 spec:
   publicIPv4Pool: InvalidIpV4Address

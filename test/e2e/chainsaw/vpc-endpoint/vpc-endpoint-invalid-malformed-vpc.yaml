@@ -2,7 +2,7 @@
 apiVersion: ec2.services.k8s.aws/v1alpha1
 kind: VPCEndpoint
 metadata:
-  name: vpc-endpoint-invalid
+  name: vpc-endpoint-invalid-malformed-vpc
 spec:
   serviceName: (join('', ['com.amazonaws.', x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.REGION, '.s3']))
   vpcEndpointType: Gateway
