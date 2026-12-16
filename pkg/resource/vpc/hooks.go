@@ -401,13 +401,9 @@ func (rm *resourceManager) customUpdateVPC(
 	return updated, nil
 }
 
-// applyPrimaryCIDRBlockInCreateRequest populates
-// CreateVpcInput.CidrBlock field with the FIRST
-// CIDR block defined in the resource's Spec
 // syncInstanceTenancy changes the VPC's instance tenancy. ModifyVpcTenancy
 // can only change it to default, so a change to any other value is a
-// terminal error: the VPC has to be re-created. A spec without a tenancy
-// doesn't manage it.
+// terminal error. A spec without a tenancy doesn't manage it.
 func (rm *resourceManager) syncInstanceTenancy(
 	ctx context.Context,
 	desired *resource,
@@ -423,7 +419,7 @@ func (rm *resourceManager) syncInstanceTenancy(
 	}
 	if *tenancy != string(svcsdktypes.VpcTenancyDefault) {
 		return ackerr.NewTerminalError(fmt.Errorf(
-			"instanceTenancy can only be changed to %q, not %q: re-create the VPC to use another tenancy",
+			"instanceTenancy can only be changed to %q, not %q",
 			svcsdktypes.VpcTenancyDefault, *tenancy,
 		))
 	}
@@ -436,6 +432,9 @@ func (rm *resourceManager) syncInstanceTenancy(
 	return err
 }
 
+// applyPrimaryCIDRBlockInCreateRequest populates
+// CreateVpcInput.CidrBlock field with the FIRST
+// CIDR block defined in the resource's Spec
 func applyPrimaryCIDRBlockInCreateRequest(r *resource,
 	input *svcsdk.CreateVpcInput) {
 	if len(r.ko.Spec.CIDRBlocks) > 0 {
