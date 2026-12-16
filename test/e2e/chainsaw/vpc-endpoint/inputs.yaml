@@ -200,6 +200,30 @@ variants:
     - from:
         name: vpce-sg-a
     privateDNSEnabled: false
+- name: interface-default-sg
+  description: An interface endpoint with no security group at create, so AWS gives it the VPC's default one, then groups set by update
+  create:
+    serviceName: com.amazonaws.$REGION.sqs
+    vpcEndpointType: Interface
+    vpcRef:
+      from:
+        name: vpce-vpc
+    subnetRefs:
+    - from:
+        name: vpce-subnet-a
+    privateDNSEnabled: false
+  updates:
+  - securityGroupRefs:
+    - from:
+        name: vpce-sg-a
+  - securityGroupRefs:
+    - from:
+        name: vpce-sg-a
+    - from:
+        name: vpce-sg-b
+  - securityGroupRefs:
+    - from:
+        name: vpce-sg-b
 - name: dualstack
   description: An interface endpoint in dual-stack subnets, whose IP address type changes
   create:

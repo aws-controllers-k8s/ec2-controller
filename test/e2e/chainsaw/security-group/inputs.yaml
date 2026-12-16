@@ -6,6 +6,20 @@ dependencies:
     name: sg-vpc
   spec:
     cidrBlocks: [10.0.0.0/16]
+# Another group, for rules that reference a group other than their own
+- apiVersion: ec2.services.k8s.aws/v1alpha1
+  kind: SecurityGroup
+  metadata:
+    name: sg-peer
+  spec:
+    name: ack-chainsaw-peer
+    description: Referenced by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+values:
+- name: ACCOUNT_ID
+  command: aws sts get-caller-identity --query Account --output text
 create:
   name: ack-chainsaw
   description: Created by a generated ACK Chainsaw test
@@ -43,6 +57,131 @@ updates:
 - ingressRules: []
   egressRules: []
   tags: []
+# None of the variants clears its rules, so the stability check sees them, and
+# the delete has to revoke them. Most are the rule forms test_security_group.py
+# checks for perpetual diffs.
+variants:
+- name: egress-all
+  description: An egress rule for every protocol, with no ports, at create
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    egressRules:
+    - ipProtocol: "-1"
+      ipRanges:
+      - cidrIP: 0.0.0.0/0
+- name: rules-userid
+  description: Egress rules on the group itself, given by the owner's account ID
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: tcp
+      fromPort: 80
+      toPort: 80
+      ipRanges:
+      - cidrIP: 172.16.0.0/16
+  updates:
+  - egressRules:
+    - ipProtocol: tcp
+      fromPort: 25
+      toPort: 25
+      userIDGroupPairs:
+      - userID: $ACCOUNT_ID
+        description: smtp to itself
+    - ipProtocol: tcp
+      fromPort: 40
+      toPort: 40
+      userIDGroupPairs:
+      - userID: $ACCOUNT_ID
+        description: port 40 to itself
+- name: selfref
+  description: A rule on the group itself, given by a pair with no group (community#2822)
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      userIDGroupPairs:
+      - description: https from itself
+- name: selfref-groupref
+  description: Ingress and egress rules on the group itself, given by a reference to its own CR
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      userIDGroupPairs:
+      - groupRef:
+          from:
+            name: security-group-selfref-groupref
+    egressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      userIDGroupPairs:
+      - groupRef:
+          from:
+            name: security-group-selfref-groupref
+- name: cross-sg
+  description: A rule on another group, given by a reference, which AWS fills in with the owner's account ID
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      userIDGroupPairs:
+      - groupRef:
+          from:
+            name: sg-peer
+- name: selfref-owner
+  description: A rule on the group itself, given by the owner's account ID and no group
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      userIDGroupPairs:
+      - userID: $ACCOUNT_ID
+        description: https from itself
+- name: icmpv6
+  description: An ICMPv6 rule with no type or code
+  create:
+    name: ack-chainsaw
+    description: Created by a generated ACK Chainsaw test
+    vpcRef:
+      from:
+        name: sg-vpc
+    ingressRules:
+    - ipProtocol: icmpv6
+      ipv6Ranges:
+      - cidrIPv6: ::/0
 # Not declared in generator.yaml
 notFoundCode: InvalidGroup.NotFound
 

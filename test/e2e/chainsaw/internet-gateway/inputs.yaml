@@ -48,6 +48,23 @@ updates:
 # Detach (null removes the field, as in a merge patch)
 - vpcRef: null
   tags: []
+variants:
+# test_internet_gateway.py's test_vpc_association: attached at create, and
+# deleted while attached, so the delete detaches it first
+- name: attached
+  description: Attached to a VPC, with a route table associated, at create
+  create:
+    vpcRef:
+      from:
+        name: igw-vpc
+    routeTableRefs:
+    - from:
+        name: igw-rt-a
+    tags:
+    - key: initialtagkey
+      value: initialtagvalue
+  updates:
+  - routeTableRefs: []
 # Not declared in generator.yaml
 notFoundCode: InvalidInternetGatewayID.NotFound
 # The VPC the gateway is attached to: DescribeInternetGateways returns it in

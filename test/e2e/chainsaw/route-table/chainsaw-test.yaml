@@ -9,6 +9,12 @@
 #   - vpcRef
 # Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again):
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateRouteTable, not the generated update
+#   - hooks change the spec's comparison with AWS (the stability check covers it): delta_pre_compare
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - routes: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -56,7 +62,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -95,7 +101,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0]')" \
                 '$ARGS.named'
             check:
@@ -139,7 +145,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0]')" \
                 '$ARGS.named'
             check:
@@ -185,7 +191,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0]')" \
                 '$ARGS.named'
             check:
@@ -378,7 +384,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeRouteTables "$(aws ec2 describe-route-tables --route-table-ids $AWS_ID --query 'RouteTables[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 '$ARGS.named'
             check:
               ($error): null

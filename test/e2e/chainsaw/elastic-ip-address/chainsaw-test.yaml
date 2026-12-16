@@ -11,6 +11,11 @@
 #   - customerOwnedIPv4Pool: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - networkBorderGroup: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - publicIPv4Pool: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateElasticIP, not the generated update
+#   - hooks change what's read back from AWS: sdk_read_many_post_build_request, sdk_read_many_post_set_output, sdk_read_many_pre_build_request
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - hooks change the delete: sdk_delete_post_build_request
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -67,7 +72,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -106,7 +111,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -145,7 +150,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -217,7 +222,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -323,7 +328,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeAddresses "$(aws ec2 describe-addresses --allocation-ids $AWS_ID --query 'Addresses[0].{publicIPv4Pool: PublicIpv4Pool, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null

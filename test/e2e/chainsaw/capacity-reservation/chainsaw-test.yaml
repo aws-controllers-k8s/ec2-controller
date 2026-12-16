@@ -26,6 +26,10 @@
 #   - tenancy: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - capacity-reservation: unset availabilityZoneID never stops differing from AWS's value, so every reconcile updates (aws-controllers-k8s/community#3165)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request
+#   - hooks change the update: sdk_update_post_build_request, sdk_update_post_set_output, sdk_update_pre_build_request
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -92,7 +96,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0]')" \
                 '$ARGS.named'
             check:
@@ -142,7 +146,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson endDate "$(d=$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].EndDate' --output text) && printf '"%s"' "$(echo "$d" | sed -E 's/(\.[0-9]+)?(\+00:00|Z)$/Z/')")" \
                 --argjson resource "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0]')" \
                 '$ARGS.named'
@@ -194,7 +198,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson endDate "$(d=$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].EndDate' --output text) && printf '"%s"' "$(echo "$d" | sed -E 's/(\.[0-9]+)?(\+00:00|Z)$/Z/')")" \
                 --argjson resource "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0]')" \
                 '$ARGS.named'
@@ -328,7 +332,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeCapacityReservations "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0].{availabilityZone: AvailabilityZone, endDateType: EndDateType, instanceMatchCriteria: InstanceMatchCriteria, instancePlatform: InstancePlatform, instanceType: InstanceType, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID --query 'CapacityReservations[0]')" \
                 '$ARGS.named'
             check:
