@@ -19,7 +19,7 @@ kind: Test
 metadata:
   name: transit-gateway-vpc-attachment
 spec:
-  description: 'TransitGatewayVPCAttachment lifecycle: create, apply each update, delete. Skipped: a modify empties the CR''s tags, so the next reconcile deletes them in AWS (aws-controllers-k8s/community#3168)'
+  description: 'TransitGatewayVPCAttachment lifecycle: create, apply each update, check it has stopped changing, delete. Skipped: a modify empties the CR''s tags, so the next reconcile deletes them in AWS (aws-controllers-k8s/community#3168)'
   skip: true
   bindings:
     - name: suffix
@@ -181,6 +181,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: TransitGatewayVPCAttachment
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

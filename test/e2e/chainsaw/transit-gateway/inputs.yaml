@@ -47,3 +47,5 @@ skip:
   updates:
     description: "never updated: the update syncs only tags (aws-controllers-k8s/community#3199)"
     options: "never updated: the update syncs only tags (aws-controllers-k8s/community#3199)"
+  stability:
+    transit-gateway-defaults: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: options (aws-controllers-k8s/community#3244)"

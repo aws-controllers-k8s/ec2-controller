@@ -114,3 +114,5 @@ skip:
     resourceID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     resourceType: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     trafficType: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
+  stability:
+    flow-log: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: destinationOptions and logFormat (aws-controllers-k8s/community#3244)"

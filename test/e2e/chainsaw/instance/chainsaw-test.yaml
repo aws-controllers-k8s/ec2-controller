@@ -78,6 +78,24 @@
 #   - securityGroups: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - subnetID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - userData: never read back from AWS, so a change leaves the CR and AWS out of step (aws-controllers-k8s/community#3163)
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - instance-block-device-mappings: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-capacity-reservation: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-cpu-options: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-credit-specification: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-disable-api-termination: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-ebs-optimized: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-iam-instance-profile: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-ipv6-addresses: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-ipv6-count: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-maintenance-options: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-metadata-options: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-monitoring: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-placement: unset blockDeviceMappings never stops differing from AWS's root volume mapping (aws-controllers-k8s/community#3164), and placement.groupName is overwritten with an empty string (aws-controllers-k8s/community#3207), so every reconcile updates
+#   - instance-private-dns-name-options: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-type: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance-user-data: unset blockDeviceMappings never stops differing from AWS's root volume mapping, so every reconcile updates (aws-controllers-k8s/community#3164)
+#   - instance: unset blockDeviceMappings never stops differing from AWS's root volume mapping (aws-controllers-k8s/community#3164), and securityGroups keeps the old names after a securityGroupIDs update (aws-controllers-k8s/community#3245), so every reconcile updates
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1

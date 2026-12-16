@@ -16,7 +16,7 @@ kind: Test
 metadata:
   name: dhcp-options
 spec:
-  description: 'DHCPOptions lifecycle: create, apply each update, delete. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
+  description: 'DHCPOptions lifecycle: create, apply each update, check it has stopped changing, delete. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
   skip: true
   bindings:
     - name: suffix
@@ -193,6 +193,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: DHCPOptions
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -261,6 +268,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: DHCPOptions
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

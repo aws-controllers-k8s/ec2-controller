@@ -24,6 +24,8 @@
 #   - ipv6IPAMPoolID: create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable
 #   - ipv6NetmaskLength: create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable
 #   - ipv6Pool: create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - vpc: disallowSecurityGroupDefaultRules: false never stops differing once AWS has deleted the rules (aws-controllers-k8s/community#3162), and a removed CIDR block is still read back while AWS lists it as disassociated (aws-controllers-k8s/community#3246), so every reconcile updates
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -273,6 +275,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPC
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -338,6 +347,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPC
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

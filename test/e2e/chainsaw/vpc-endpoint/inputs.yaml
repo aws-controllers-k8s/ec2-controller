@@ -252,3 +252,5 @@ skip:
     serviceName: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     vpcEndpointType: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     vpcID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
+  stability:
+    vpc-endpoint: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: serviceRegion (aws-controllers-k8s/community#3244)"

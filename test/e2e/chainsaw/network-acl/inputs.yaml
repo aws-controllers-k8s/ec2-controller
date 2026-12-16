@@ -106,3 +106,5 @@ checks:
 skip:
   updates:
     vpcID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
+  stability:
+    network-acl-with-entries: "associations never match: the spec holds subnetRef, the read holds association IDs, so every reconcile updates (aws-controllers-k8s/community#3247)"

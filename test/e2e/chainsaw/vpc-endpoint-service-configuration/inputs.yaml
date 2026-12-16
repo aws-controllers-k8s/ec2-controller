@@ -193,3 +193,5 @@ skip:
     networkLoadBalancerARNs: "never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)"
     privateDNSName: "setting it works, but removing it is never applied (aws-controllers-k8s/community#3200)"
     supportedIPAddressTypes: "never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)"
+  stability:
+    vpc-endpoint-service-configuration-gateway: "unset supportedRegions never stops differing from AWS's empty list, so every reconcile updates (aws-controllers-k8s/community#3244)"
