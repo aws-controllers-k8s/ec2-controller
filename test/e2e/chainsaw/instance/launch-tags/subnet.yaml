@@ -1,0 +1,10 @@
+# Hand-written. The subnet each launch-tags test launches its instance in.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Subnet
+metadata:
+  name: launch-tags-subnet
+spec:
+  cidrBlock: 10.0.1.0/24
+  vpcRef:
+    from:
+      name: launch-tags-vpc

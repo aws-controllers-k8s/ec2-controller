@@ -1,0 +1,16 @@
+# Hand-written. Three entries, in the order AWS returns them.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: ManagedPrefixList
+metadata:
+  name: insert
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  addressFamily: IPv4
+  maxEntries: 10
+  entries:
+    - cidr: 10.0.0.0/24
+      description: Internal network A
+    - cidr: 10.0.1.0/24
+      description: Internal network B
+    - cidr: 192.168.1.0/24
+      description: Office network

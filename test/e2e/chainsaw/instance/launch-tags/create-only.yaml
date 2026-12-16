@@ -1,0 +1,15 @@
+# Hand-written. An EBS-backed AMI and a subnet, so the launch creates a volume and a network
+# interface, and tags both.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: create-only
+spec:
+  imageID: ($amiID)
+  instanceType: t3.micro
+  subnetRef:
+    from:
+      name: launch-tags-subnet
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue

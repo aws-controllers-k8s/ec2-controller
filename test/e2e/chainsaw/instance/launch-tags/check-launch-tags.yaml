@@ -1,0 +1,60 @@
+# Hand-written. Checks which of the resources an instance's launch made carry
+# a tag: the instance, the volumes attached to it, and the network interfaces
+# attached to it. Waits for the instance to be running first.
+#
+# Bindings: apiVersion, kind, name, plus
+# - key: the tag key to look for
+# - instance: true or false, whether the instance has it
+# - volumes, networkInterfaces: all, none, or some of them have it, or
+#   missing when there are none
+# - volumeCount (optional): how many volumes there are; any by default. It's
+#   compared as a string, since JMESPath doesn't count an integer and a float
+#   holding the same number as equal
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: check-launch-tags
+spec:
+  bindings:
+    - name: volumeCount
+      value: any
+  try:
+    - description: Check which of the launch's resources have the tag
+      script:
+        env:
+          - name: AWS_ID
+            value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.instanceID)
+          - name: KEY
+            value: ($key)
+          - name: VOLUME_COUNT
+            value: (to_string($volumeCount))
+        content: |-
+          set -eu
+          export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+          aws ec2 wait instance-running --instance-ids "$AWS_ID"
+          jq -n --arg key "$KEY" --arg volumeCount "$VOLUME_COUNT" \
+            --argjson instance "$(aws ec2 describe-instances --instance-ids "$AWS_ID" \
+              --query 'Reservations[0].Instances[0].{keys: Tags[].Key}')" \
+            --argjson volumes "$(aws ec2 describe-volumes \
+              --filters "Name=attachment.instance-id,Values=$AWS_ID" --query 'Volumes[].{keys: Tags[].Key}')" \
+            --argjson enis "$(aws ec2 describe-network-interfaces \
+              --filters "Name=attachment.instance-id,Values=$AWS_ID" --query 'NetworkInterfaces[].{keys: TagSet[].Key}')" '
+            def tagged: (.keys // []) | any(.[]; . == $key);
+            def which: if length == 0 then "missing"
+              elif all(.[]; tagged) then "all"
+              elif any(.[]; tagged) then "some"
+              else "none" end;
+            {instance: ($instance | tagged), volumes: ($volumes | which), volumeCount: (if $volumeCount == "any" then "any" else $volumes | length | tostring end),
+             networkInterfaces: ($enis | which)}'
+        check:
+          ($error): null
+          (json_parse($stdout)):
+            instance: ($instance)
+            volumes: ($volumes)
+            networkInterfaces: ($networkInterfaces)
+            volumeCount: (to_string($volumeCount))
+  catch:
+    - describe:
+        apiVersion: ($apiVersion)
+        kind: ($kind)
+        name: ($name)

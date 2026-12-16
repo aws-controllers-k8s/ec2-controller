@@ -1,0 +1,8 @@
+# Hand-written. The VPC each canonical-forms test creates its SecurityGroup in.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: VPC
+metadata:
+  name: canonical-forms-vpc
+spec:
+  cidrBlocks:
+    - 10.0.0.0/16

@@ -1,0 +1,26 @@
+# Hand-written. CIDRs with host bits set, and IPv6 in a non-canonical spelling;
+# AWS masks and normalizes both. Each is on its own port, so one can't hide the
+# other.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: cidr
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  ingressRules:
+    - fromPort: 8010
+      toPort: 8010
+      ipProtocol: tcp
+      ipRanges:
+        - cidrIP: 172.16.5.9/16
+          description: non-canonical IPv4 CIDR
+    - fromPort: 8011
+      toPort: 8011
+      ipProtocol: tcp
+      ipv6Ranges:
+        - cidrIPv6: 2001:DB8:abcd:0012::1/64
+          description: non-canonical IPv6 CIDR

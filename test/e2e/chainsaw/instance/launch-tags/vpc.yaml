@@ -1,0 +1,8 @@
+# Hand-written. The VPC each launch-tags test's subnet is in.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: VPC
+metadata:
+  name: launch-tags-vpc
+spec:
+  cidrBlocks:
+    - 10.0.0.0/16

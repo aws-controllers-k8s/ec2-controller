@@ -1,0 +1,980 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# Rules AWS stores in a different form from the spec. The generated tests
+# expect AWS to return what the spec says, so they can't express these. The
+# controller's hand-written comparison (delta_post_compare, and the read-back in
+# sdk_read_many_post_set_output) has to treat the two forms as equal, or it
+# re-authorizes the rule on every reconcile.
+#
+# Each test checks that:
+#   - AWS holds the rule in its own form (check-aws)
+#   - the CR's spec keeps the form the user wrote (check-spec)
+#   - the controller finds nothing to change (check-stable)
+#
+# Replaces, from tests/test_security_group.py:
+#   - security-group-canonical-protocol-number: test_protocol_notation_no_perpetual_diff
+#   - security-group-canonical-cidr: test_cidr_canonicalization_no_perpetual_diff
+#   - security-group-canonical-all-protocols: test_all_protocol_ports_no_perpetual_diff
+#   - security-group-canonical-nonstandard-protocol: test_nonstandard_protocol_ports_no_perpetual_diff
+#   - security-group-canonical-peer-metadata: test_bogus_peer_metadata_no_perpetual_diff
+#   - security-group-canonical-aggregation: test_grant_aggregation_no_perpetual_diff
+#   - security-group-canonical-multi-grant: test_multiple_grants_sorted_no_perpetual_diff
+#   - security-group-canonical-duplicate-source: test_duplicate_source_no_perpetual_diff
+#   - security-group-canonical-combined: test_combined_canonicalizations_update_applied
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-protocol-number
+spec:
+  description: 'SecurityGroup rule with protocol 6 by number: AWS returns "tcp", and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: protocol-number
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: protocol-number.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds the rule as tcp
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `8006`].{IpProtocol: IpProtocol, CidrIp: IpRanges[0].CidrIp}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - IpProtocol: tcp
+                  CidrIp: 10.1.0.0/16
+    - name: check-spec
+      try:
+        - description: The spec still says "6"
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                ingressRules:
+                  - ipProtocol: "6"
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-cidr
+spec:
+  description: 'SecurityGroup rules with non-canonical IPv4 and IPv6 CIDRs: AWS masks and normalizes them, and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: cidr
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: cidr.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds the CIDRs masked and normalized
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].{ipv4: IpPermissions[?FromPort == `8010`].IpRanges[].CidrIp, ipv6: IpPermissions[?FromPort == `8011`].Ipv6Ranges[].CidrIpv6}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                ipv4:
+                  - 172.16.0.0/16
+                ipv6:
+                  - 2001:db8:abcd:12::/64
+    - name: check-spec
+      try:
+        - description: The spec keeps the CIDRs as written
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                ingressRules:
+                  - ipRanges:
+                      - cidrIP: 172.16.5.9/16
+                  - ipv6Ranges:
+                      - cidrIPv6: 2001:DB8:abcd:0012::1/64
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-all-protocols
+spec:
+  description: 'SecurityGroup egress rule for all protocols with ports 0-0: AWS returns no ports, and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: all-protocols
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: all-protocols.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds the rule without ports
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissionsEgress[?IpProtocol == `"-1"`].{FromPort: FromPort, ToPort: ToPort, CidrIp: IpRanges[0].CidrIp}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - FromPort: null
+                  ToPort: null
+                  CidrIp: 0.0.0.0/0
+    - name: check-spec
+      try:
+        - description: The spec keeps ports 0-0
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                egressRules:
+                  - fromPort: 0
+                    toPort: 0
+                    ipProtocol: "-1"
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-nonstandard-protocol
+spec:
+  description: 'SecurityGroup egress rule for ESP (protocol 50) with ports -1/-1: AWS returns no ports, and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: nonstandard-protocol
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: nonstandard-protocol.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds the rule without ports
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissionsEgress[?IpProtocol == `"50"`].{FromPort: FromPort, ToPort: ToPort, CidrIp: IpRanges[0].CidrIp}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - FromPort: null
+                  ToPort: null
+                  CidrIp: 10.0.0.0/8
+    - name: check-spec
+      try:
+        - description: The spec keeps ports -1/-1
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                egressRules:
+                  - fromPort: -1
+                    toPort: -1
+                    ipProtocol: "50"
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-peer-metadata
+spec:
+  description: 'SecurityGroup self-reference with made-up read-only pair fields: AWS drops them, and the controller treats them as equal without changing the spec.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: peer-metadata
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: peer-metadata.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds a self-reference with none of the made-up fields
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `443`].UserIdGroupPairs[].{GroupId: GroupId, VpcId: VpcId, PeeringStatus: PeeringStatus, VpcPeeringConnectionId: VpcPeeringConnectionId}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - GroupId: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+                  VpcId: null
+                  PeeringStatus: null
+                  VpcPeeringConnectionId: null
+    - name: check-spec
+      try:
+        - description: The spec keeps the made-up values
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                ingressRules:
+                  - userIDGroupPairs:
+                      - vpcID: vpc-00000000000bogus0
+                        peeringStatus: made-up-nonsense
+                        vpcPeeringConnectionID: pcx-00000000000bogus0
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-aggregation
+spec:
+  description: 'Two SecurityGroup rules with the same protocol and ports: AWS returns one permission with both CIDRs, and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: aggregation
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: aggregation.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds one permission with both CIDRs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `8020`].{IpProtocol: IpProtocol, CidrIps: sort(IpRanges[].CidrIp)}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - IpProtocol: tcp
+                  CidrIps:
+                    - 10.2.0.0/16
+                    - 10.3.0.0/16
+    - name: check-spec
+      try:
+        - description: The spec keeps the two rules
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                (length(ingressRules)): 2
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-multi-grant
+spec:
+  description: 'SecurityGroup rule with several CIDRs out of order: AWS returns its own order, and the controller treats them as equal.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: multi-grant
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: multi-grant.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds every CIDR in one permission
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `9090`].{ipv4: sort(IpRanges[].CidrIp), ipv6: sort(Ipv6Ranges[].CidrIpv6)}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - ipv4:
+                    - 10.10.0.0/16
+                    - 10.20.0.0/16
+                    - 10.30.0.0/16
+                  ipv6:
+                    - 2001:db8:1::/48
+                    - 2001:db8:2::/48
+    - name: check-spec
+      try:
+        - description: The spec keeps its order
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                ingressRules:
+                  - ipRanges:
+                      - cidrIP: 10.30.0.0/16
+                      - cidrIP: 10.10.0.0/16
+                      - cidrIP: 10.20.0.0/16
+                    ipv6Ranges:
+                      - cidrIPv6: 2001:db8:2::/48
+                      - cidrIPv6: 2001:db8:1::/48
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-duplicate-source
+spec:
+  description: 'SecurityGroup source listed twice, in one permission and then in two: the controller counts it once, and leaves the rule AWS holds alone.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: duplicate-source
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: duplicate-source.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds the source once
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `8030`].IpRanges[].CidrIp'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - 10.4.0.0/16
+    # One step per update: a script's outputs only last for its step, and the
+    # check compares AWS's rule IDs from before and after the update. New IDs
+    # mean the controller revoked the rule and authorized it again.
+    - name: update-1
+      description: 'List the same source twice in one permission'
+      try:
+        - description: Record AWS's rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output text \
+                --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId' | tr '\t' '\n' | sort
+            outputs:
+              - name: ruleIDs
+                value: ($stdout)
+        - description: Apply the change
+          apply:
+            file: duplicate-source-update-1.yaml
+        - description: Wait for a reconcile after the change, or for the CR to go Terminal
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
+        - description: Fail if the CR is Terminal
+          error:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - status: 'True'
+        - description: AWS still holds the source once, under the same rule
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output text \
+                --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId' | tr '\t' '\n' | sort
+            check:
+              ($error): null
+              ($stdout): ($ruleIDs)
+        - description: AWS holds one CIDR for the source
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `8030`].IpRanges[].CidrIp'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - 10.4.0.0/16
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    # One step per update: a script's outputs only last for its step, and the
+    # check compares AWS's rule IDs from before and after the update. New IDs
+    # mean the controller revoked the rule and authorized it again.
+    - name: update-2
+      description: 'List the same source in two permissions, once with host bits set'
+      try:
+        - description: Record AWS's rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output text \
+                --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId' | tr '\t' '\n' | sort
+            outputs:
+              - name: ruleIDs
+                value: ($stdout)
+        - description: Apply the change
+          apply:
+            file: duplicate-source-update-2.yaml
+        - description: Wait for a reconcile after the change, or for the CR to go Terminal
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation || length((status.conditions || `[]`)[?type == 'ACK.Terminal' && status == 'True']) > `0`): true
+        - description: Fail if the CR is Terminal
+          error:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - status: 'True'
+        - description: AWS still holds the source once, under the same rule
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output text \
+                --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId' | tr '\t' '\n' | sort
+            check:
+              ($error): null
+              ($stdout): ($ruleIDs)
+        - description: AWS holds one CIDR for the source
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].IpPermissions[?FromPort == `8030`].IpRanges[].CidrIp'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - 10.4.0.0/16
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-canonical-combined
+spec:
+  description: 'SecurityGroup with every non-canonical form at once: no perpetual diff, then an update changing two of them lands and leaves the rest.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: combined
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: canonical-forms-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: combined.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds each rule in its own form
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].{selfref: IpPermissions[?FromPort == `443`].{IpProtocol: IpProtocol, GroupId: UserIdGroupPairs[0].GroupId}, numeric: IpPermissions[?FromPort == `8006`].{IpProtocol: IpProtocol, CidrIp: IpRanges[0].CidrIp}, icmpv6: IpPermissions[?IpProtocol == `"icmpv6"` || IpProtocol == `"58"`].{FromPort: FromPort, ToPort: ToPort}, aggregated: IpPermissions[?FromPort == `9090`].{CidrIps: sort(IpRanges[].CidrIp)}, esp: IpPermissionsEgress[?IpProtocol == `"50"`].{FromPort: FromPort, ToPort: ToPort}}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                selfref:
+                  - IpProtocol: tcp
+                    GroupId: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+                numeric:
+                  - IpProtocol: tcp
+                    CidrIp: 172.16.0.0/16
+                icmpv6:
+                  - FromPort: -1
+                    ToPort: -1
+                aggregated:
+                  - CidrIps:
+                      - 10.10.0.0/16
+                      - 10.20.0.0/16
+                esp:
+                  - FromPort: null
+                    ToPort: null
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: update-1
+      use:
+        template: ../../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: combined-update-1.yaml
+    - name: check-update-1
+      try:
+        - description: The self-reference moved to 8443, and the protocol-6 CIDR changed; the rest stayed
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-security-groups --group-ids "$AWS_ID" --output json \
+                --query 'SecurityGroups[0].{selfref: IpPermissions[?FromPort == `8443`].{IpProtocol: IpProtocol, GroupId: UserIdGroupPairs[0].GroupId}, numeric: IpPermissions[?FromPort == `8006`].{IpProtocol: IpProtocol, CidrIp: IpRanges[0].CidrIp}, icmpv6: IpPermissions[?IpProtocol == `"icmpv6"` || IpProtocol == `"58"`].{FromPort: FromPort, ToPort: ToPort}, aggregated: IpPermissions[?FromPort == `9090`].{CidrIps: sort(IpRanges[].CidrIp)}, esp: IpPermissionsEgress[?IpProtocol == `"50"`].{FromPort: FromPort, ToPort: ToPort}, old: IpPermissions[?FromPort == `443`]}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                selfref:
+                  - IpProtocol: tcp
+                    GroupId: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+                numeric:
+                  - IpProtocol: tcp
+                    CidrIp: 192.168.5.0/24
+                icmpv6:
+                  - FromPort: -1
+                    ToPort: -1
+                aggregated:
+                  - CidrIps:
+                      - 10.10.0.0/16
+                      - 10.20.0.0/16
+                esp:
+                  - FromPort: null
+                    ToPort: null
+                (length(old)): 0
+    - name: check-stable-update-1
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound

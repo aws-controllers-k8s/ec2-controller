@@ -1,0 +1,18 @@
+# Hand-written. A custom entry only; AWS adds its default deny-all entries.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: NetworkACL
+metadata:
+  name: unlisted
+spec:
+  vpcRef:
+    from:
+      name: default-rules-vpc
+  entries:
+    - cidrBlock: 10.0.0.0/16
+      egress: true
+      portRange:
+        from: 443
+        to: 443
+      protocol: "6"
+      ruleAction: allow
+      ruleNumber: 100

@@ -1,0 +1,21 @@
+# Hand-written. A self-reference (no groupID) with made-up values for the pair's read-only
+# fields. AWS ignores them and returns the pair without them.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: peer-metadata
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: canonical-forms-vpc
+  ingressRules:
+    - fromPort: 443
+      toPort: 443
+      ipProtocol: tcp
+      userIDGroupPairs:
+        - description: self-ref with bogus peer metadata
+          vpcID: vpc-00000000000bogus0
+          peeringStatus: made-up-nonsense
+          vpcPeeringConnectionID: pcx-00000000000bogus0
