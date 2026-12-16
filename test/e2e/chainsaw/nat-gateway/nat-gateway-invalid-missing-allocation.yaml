@@ -2,7 +2,9 @@
 apiVersion: ec2.services.k8s.aws/v1alpha1
 kind: NATGateway
 metadata:
-  name: nat-gateway-invalid
+  name: nat-gateway-invalid-missing-allocation
 spec:
-  connectivityType: private
-  subnetID: InvalidSubnet
+  connectivityType: public
+  subnetRef:
+    from:
+      name: nat-subnet

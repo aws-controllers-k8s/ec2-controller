@@ -77,11 +77,30 @@ variants:
   - tags:
     - key: updatedtagkey
       value: updatedtagvalue
+# As in test_nat_gateway.py's test_terminal_condition_* tests
 invalid:
+- name: malformed-subnet
   spec:
     connectivityType: private
     subnetID: InvalidSubnet
   message: "InvalidSubnet: The subnet ID 'InvalidSubnet' is malformed"
+- name: malformed-elastic-ip
+  spec:
+    connectivityType: public
+    subnetRef:
+      from:
+        name: nat-subnet
+    allocationID: MalformedElasticIpId
+  message: "InvalidElasticIpID.Malformed: The elastic-ip ID 'MalformedElasticIpId' is malformed"
+# A public NAT gateway needs an Elastic IP. AWS's message has changed since
+# test_terminal_condition_missing_parameter was written
+- name: missing-allocation
+  spec:
+    connectivityType: public
+    subnetRef:
+      from:
+        name: nat-subnet
+  message: "MissingParameter: AllocationId is required for a NAT Gateway with Connectivity Type public"
 # No notFoundCode: a deleted NAT gateway stays in DescribeNatGateways, in the
 # deleted state, for about an hour, so the read never fails with a not-found
 # code and deletion can't be checked in AWS that way
