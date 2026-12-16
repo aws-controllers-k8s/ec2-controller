@@ -18,6 +18,7 @@ import (
 
 	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/api/equality"
 
@@ -1456,4 +1457,188 @@ func TestMissingGrants_PermissionWithNoSource_ReturnedWhole(t *testing.T) {
 	desired := []*svcapitypes.IPPermission{tcpPermission(443)}
 
 	assert.Equal(t, desired, missingGrants(desired, nil, testSelfID, testOwnerAcctID))
+}
+
+func cidrGrant(proto string, port int64, cidr string, desc *string) *svcapitypes.IPPermission {
+	return &svcapitypes.IPPermission{
+		IPProtocol: aws.String(proto), FromPort: aws.Int64(port), ToPort: aws.Int64(port),
+		IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String(cidr), Description: desc}},
+	}
+}
+
+func groupGrant(port int64, groupID, userID *string) *svcapitypes.IPPermission {
+	return &svcapitypes.IPPermission{
+		IPProtocol: aws.String("tcp"), FromPort: aws.Int64(port), ToPort: aws.Int64(port),
+		UserIDGroupPairs: []*svcapitypes.UserIDGroupPair{{GroupID: groupID, UserID: userID}},
+	}
+}
+
+// idsFor gives every grant a rule ID named after its position.
+func idsFor(grants ...*svcapitypes.IPPermission) map[string]string {
+	ids := map[string]string{}
+	for i, g := range grants {
+		ids[grantKey(g, testSelfID, testOwnerAcctID)] = "sgr-" + string(rune('a'+i))
+	}
+	return ids
+}
+
+func TestPlanRuleSync(t *testing.T) {
+	a := cidrGrant("tcp", 22, "10.0.0.0/8", nil)
+	b := cidrGrant("tcp", 22, "192.168.0.0/16", nil)
+	c := cidrGrant("tcp", 22, "10.1.0.0/16", nil)
+	aDesc := cidrGrant("tcp", 22, "10.0.0.0/8", aws.String("x"))
+	bDesc := cidrGrant("tcp", 22, "192.168.0.0/16", aws.String("y"))
+	cDesc := cidrGrant("tcp", 22, "10.1.0.0/16", aws.String("c"))
+	bad := groupGrant(8080, aws.String("sg-0badbadbad0000000"), nil)
+
+	type modify struct{ id, to string }
+	cases := []struct {
+		name      string
+		toAdd     []*svcapitypes.IPPermission
+		toDelete  []*svcapitypes.IPPermission
+		ids       map[string]string
+		revoke    []*svcapitypes.IPPermission
+		modify    []modify
+		authorize []*svcapitypes.IPPermission
+		noRuleID  int
+	}{
+		{
+			name:  "CIDR change on one port plus a rejected new rule",
+			toAdd: []*svcapitypes.IPPermission{c, bad}, toDelete: []*svcapitypes.IPPermission{a}, ids: idsFor(a),
+			modify: []modify{{"sgr-a", "10.1.0.0/16"}}, authorize: []*svcapitypes.IPPermission{bad},
+		},
+		{
+			name: "description added", toAdd: []*svcapitypes.IPPermission{aDesc}, toDelete: []*svcapitypes.IPPermission{a},
+			ids: idsFor(a), modify: []modify{{"sgr-a", "10.0.0.0/8"}},
+		},
+		{
+			name:     "two descriptions change on one port: same-source pairs, no swap",
+			toAdd:    []*svcapitypes.IPPermission{cidrGrant("tcp", 22, "192.168.0.0/16", aws.String("y2")), cidrGrant("tcp", 22, "10.0.0.0/8", aws.String("x2"))},
+			toDelete: []*svcapitypes.IPPermission{aDesc, bDesc}, ids: idsFor(aDesc, bDesc),
+			modify: []modify{{"sgr-b", "192.168.0.0/16"}, {"sgr-a", "10.0.0.0/8"}},
+		},
+		{
+			name:  "description cleared: revoke and authorize",
+			toAdd: []*svcapitypes.IPPermission{a}, toDelete: []*svcapitypes.IPPermission{aDesc}, ids: idsFor(aDesc),
+			revoke: []*svcapitypes.IPPermission{aDesc}, authorize: []*svcapitypes.IPPermission{a},
+		},
+		{
+			name:  "cleared description beside a CIDR change never swaps sources",
+			toAdd: []*svcapitypes.IPPermission{a, cDesc}, toDelete: []*svcapitypes.IPPermission{aDesc, b}, ids: idsFor(aDesc, b),
+			revoke: []*svcapitypes.IPPermission{aDesc}, modify: []modify{{"sgr-b", "10.1.0.0/16"}}, authorize: []*svcapitypes.IPPermission{a},
+		},
+		{
+			name:  "port change: revoke and authorize",
+			toAdd: []*svcapitypes.IPPermission{cidrGrant("tcp", 2222, "10.0.0.0/8", nil)}, toDelete: []*svcapitypes.IPPermission{a}, ids: idsFor(a),
+			revoke: []*svcapitypes.IPPermission{a}, authorize: []*svcapitypes.IPPermission{cidrGrant("tcp", 2222, "10.0.0.0/8", nil)},
+		},
+		{
+			name:  "source type change: revoke and authorize",
+			toAdd: []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), nil)}, toDelete: []*svcapitypes.IPPermission{a}, ids: idsFor(a),
+			revoke: []*svcapitypes.IPPermission{a}, authorize: []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), nil)},
+		},
+		{
+			name:      "all-traffic protocol: revoke and authorize",
+			toAdd:     []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.1.0.0/16")}}}},
+			toDelete:  []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8")}}}},
+			revoke:    []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8")}}}},
+			authorize: []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.1.0.0/16")}}}},
+		},
+		{
+			name:     "cross-account group: revoke and authorize",
+			toAdd:    []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), aws.String(testPeerAcctID))},
+			toDelete: []*svcapitypes.IPPermission{groupGrant(22, aws.String("sg-old"), nil)}, ids: idsFor(groupGrant(22, aws.String("sg-old"), nil)),
+			revoke:    []*svcapitypes.IPPermission{groupGrant(22, aws.String("sg-old"), nil)},
+			authorize: []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), aws.String(testPeerAcctID))},
+		},
+		{
+			name:  "same-account and self group refs modify",
+			toAdd: []*svcapitypes.IPPermission{groupGrant(22, nil, nil)}, toDelete: []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), aws.String(testOwnerAcctID))},
+			ids: idsFor(groupGrant(22, aws.String(testOtherID), nil)), modify: []modify{{"sgr-a", ""}},
+		},
+		{
+			name: "no rule ID: revoke and authorize", toAdd: []*svcapitypes.IPPermission{c}, toDelete: []*svcapitypes.IPPermission{a},
+			revoke: []*svcapitypes.IPPermission{a}, authorize: []*svcapitypes.IPPermission{c}, noRuleID: 1,
+		},
+		{
+			name: "net add and net remove", toAdd: []*svcapitypes.IPPermission{c, b}, toDelete: []*svcapitypes.IPPermission{a}, ids: idsFor(a),
+			modify: []modify{{"sgr-a", "10.1.0.0/16"}}, authorize: []*svcapitypes.IPPermission{b},
+		},
+		{
+			name: "only removals", toDelete: []*svcapitypes.IPPermission{a, b}, revoke: []*svcapitypes.IPPermission{a, b},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			plan := planRuleSync(tc.toAdd, tc.toDelete, tc.ids, testSelfID, testOwnerAcctID)
+			assert.Equal(t, tc.revoke, plan.revoke, "revoke")
+			assert.Equal(t, tc.authorize, plan.authorize, "authorize")
+			assert.Equal(t, tc.noRuleID, plan.noRuleID, "noRuleID")
+			got := []modify{}
+			for _, m := range plan.modify {
+				to := ""
+				if len(m.to.IPRanges) == 1 {
+					to = *m.to.IPRanges[0].CIDRIP
+				}
+				got = append(got, modify{m.ruleID, to})
+			}
+			want := tc.modify
+			if want == nil {
+				want = []modify{}
+			}
+			assert.Equal(t, want, got, "modify")
+		})
+	}
+}
+
+func TestRuleIDsByGrant(t *testing.T) {
+	rule := func(id string, egress bool, set func(*svcsdktypes.SecurityGroupRule)) svcsdktypes.SecurityGroupRule {
+		r := svcsdktypes.SecurityGroupRule{
+			SecurityGroupRuleId: aws.String(id), IsEgress: aws.Bool(egress),
+			IpProtocol: aws.String("tcp"), FromPort: aws.Int32(443), ToPort: aws.Int32(443),
+		}
+		set(&r)
+		return r
+	}
+	ids := ruleIDsByGrant([]svcsdktypes.SecurityGroupRule{
+		rule("sgr-in", false, func(r *svcsdktypes.SecurityGroupRule) { r.CidrIpv4 = aws.String("0.0.0.0/0") }),
+		rule("sgr-out", true, func(r *svcsdktypes.SecurityGroupRule) { r.CidrIpv4 = aws.String("0.0.0.0/0") }),
+		rule("sgr-v6", false, func(r *svcsdktypes.SecurityGroupRule) {
+			r.CidrIpv6 = aws.String("::/0")
+			r.Description = aws.String("d")
+		}),
+		rule("sgr-pl", false, func(r *svcsdktypes.SecurityGroupRule) { r.PrefixListId = aws.String("pl-1") }),
+		rule("sgr-self", false, func(r *svcsdktypes.SecurityGroupRule) {
+			r.ReferencedGroupInfo = &svcsdktypes.ReferencedSecurityGroup{GroupId: aws.String(testSelfID), UserId: aws.String(testOwnerAcctID), VpcId: aws.String("vpc-1")}
+		}),
+		rule("sgr-same", false, func(r *svcsdktypes.SecurityGroupRule) {
+			r.ReferencedGroupInfo = &svcsdktypes.ReferencedSecurityGroup{GroupId: aws.String(testOtherID), UserId: aws.String(testOwnerAcctID)}
+		}),
+		rule("sgr-peer", false, func(r *svcsdktypes.SecurityGroupRule) {
+			r.ReferencedGroupInfo = &svcsdktypes.ReferencedSecurityGroup{GroupId: aws.String("sg-peer"), UserId: aws.String(testPeerAcctID)}
+		}),
+	}, testSelfID, testOwnerAcctID)
+
+	key := func(g *svcapitypes.IPPermission) string { return grantKey(g, testSelfID, testOwnerAcctID) }
+	port := func(g *svcapitypes.IPPermission) *svcapitypes.IPPermission {
+		g.IPProtocol, g.FromPort, g.ToPort = aws.String("6"), aws.Int64(443), aws.Int64(443)
+		return g
+	}
+	assert.Equal(t, "sgr-in", ids[false][key(port(&svcapitypes.IPPermission{IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("0.0.0.0/0")}}}))])
+	assert.Equal(t, "sgr-out", ids[true][key(port(&svcapitypes.IPPermission{IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("0.0.0.0/0")}}}))])
+	assert.Equal(t, "sgr-v6", ids[false][key(port(&svcapitypes.IPPermission{IPv6Ranges: []*svcapitypes.IPv6Range{{CIDRIPv6: aws.String("::/0"), Description: aws.String("d")}}}))])
+	assert.Equal(t, "sgr-pl", ids[false][key(port(&svcapitypes.IPPermission{PrefixListIDs: []*svcapitypes.PrefixListID{{PrefixListID: aws.String("pl-1")}}}))])
+	assert.Equal(t, "sgr-self", ids[false][key(port(&svcapitypes.IPPermission{UserIDGroupPairs: []*svcapitypes.UserIDGroupPair{{}}}))])
+	assert.Equal(t, "sgr-same", ids[false][key(port(&svcapitypes.IPPermission{UserIDGroupPairs: []*svcapitypes.UserIDGroupPair{{GroupID: aws.String(testOtherID)}}}))])
+	assert.Equal(t, "sgr-peer", ids[false][key(port(&svcapitypes.IPPermission{UserIDGroupPairs: []*svcapitypes.UserIDGroupPair{{GroupID: aws.String("sg-peer"), UserID: aws.String(testPeerAcctID)}}}))])
+}
+
+func TestNewSecurityGroupRuleRequest(t *testing.T) {
+	req := newSecurityGroupRuleRequest(groupGrant(22, nil, nil), aws.String(testSelfID))
+	assert.Equal(t, testSelfID, *req.ReferencedGroupId)
+	assert.Equal(t, int32(22), *req.FromPort)
+	req = newSecurityGroupRuleRequest(cidrGrant("tcp", 443, "10.0.0.0/8", aws.String("d")), aws.String(testSelfID))
+	assert.Equal(t, "10.0.0.0/8", *req.CidrIpv4)
+	assert.Equal(t, "d", *req.Description)
+	assert.Nil(t, req.ReferencedGroupId)
 }

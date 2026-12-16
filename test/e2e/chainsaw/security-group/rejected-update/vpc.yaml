@@ -1,0 +1,8 @@
+# Hand-written. The VPC each rejected-update test creates its SecurityGroup in.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: VPC
+metadata:
+  name: rejected-update-vpc
+spec:
+  cidrBlocks:
+    - 10.0.0.0/16
