@@ -15,3 +15,9 @@
 		// then assign resource's tags to maintain tag order
 		ko.Spec.Tags = r.ko.Spec.Tags
 	}
+
+	// DescribeInstances returns only the profile's ARN. Keep the spec's form
+	// of the profile when it names the same one, so a profile set by name
+	// doesn't show a difference on every reconcile. A spec without a profile
+	// doesn't manage it, so a profile attached outside the controller is kept.
+	ko.Spec.IAMInstanceProfile = keepIAMInstanceProfileSpec(r.ko.Spec.IAMInstanceProfile, ko.Spec.IAMInstanceProfile)

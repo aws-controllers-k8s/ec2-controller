@@ -496,7 +496,6 @@ skip:
     elasticInferenceAccelerators: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     enclaveOptions: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     hibernationOptions: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
-    iamInstanceProfile: "no call replaces the profile association: a change is a silent no-op (aws-controllers-k8s/community#3205)"
     imageID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     instanceInitiatedShutdownBehavior: "never read back from AWS, so a change leaves the CR and AWS out of step (aws-controllers-k8s/community#3163)"
     instanceMarketOptions: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"

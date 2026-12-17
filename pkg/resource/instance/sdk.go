@@ -660,6 +660,12 @@ func (rm *resourceManager) sdkFind(
 		ko.Spec.Tags = r.ko.Spec.Tags
 	}
 
+	// DescribeInstances returns only the profile's ARN. Keep the spec's form
+	// of the profile when it names the same one, so a profile set by name
+	// doesn't show a difference on every reconcile. A spec without a profile
+	// doesn't manage it, so a profile attached outside the controller is kept.
+	ko.Spec.IAMInstanceProfile = keepIAMInstanceProfileSpec(r.ko.Spec.IAMInstanceProfile, ko.Spec.IAMInstanceProfile)
+
 	return &resource{ko}, nil
 }
 
@@ -1289,6 +1295,12 @@ func (rm *resourceManager) sdkCreate(
 		// if desired tags and response tags are equal,
 		// then assign desired tags to maintain tag order
 		ko.Spec.Tags = desired.ko.Spec.Tags
+	}
+
+	// RunInstances returns only the profile's ARN, if any. Keep the desired
+	// profile so the spec isn't overwritten after create.
+	if desired.ko.Spec.IAMInstanceProfile != nil {
+		ko.Spec.IAMInstanceProfile = desired.ko.Spec.IAMInstanceProfile.DeepCopy()
 	}
 
 	// SourceDestCheck cannot be set at launch; apply it after create.

@@ -86,6 +86,12 @@ func (rm *resourceManager) customUpdateInstance(
 		)
 	}
 
+	if delta.DifferentAt("Spec.IAMInstanceProfile") {
+		if err := rm.syncIAMInstanceProfile(ctx, desired, latest); err != nil {
+			return updated, err
+		}
+	}
+
 	err = rm.modifyInstanceAttributes(ctx, delta, desired, latest)
 	if err != nil {
 		return updated, err
@@ -135,6 +141,123 @@ func (rm *resourceManager) modifyInstanceAttributes(ctx context.Context, delta *
 		return fmt.Errorf("requeuing until all fields are updated")
 	}
 	return nil
+}
+
+// syncIAMInstanceProfile associates or replaces the instance's IAM instance
+// profile to match the spec. ModifyInstanceAttribute can't change it. After a
+// change it requeues until DescribeInstances shows the new profile.
+//
+// A spec without a profile leaves the instance's profile alone: the field
+// isn't late-initialized, so an unset field can't tell "remove it" apart from
+// "not managed here" (for example a profile attached by SSM Quick Setup).
+func (rm *resourceManager) syncIAMInstanceProfile(ctx context.Context, desired, latest *resource) (err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.syncIAMInstanceProfile")
+	defer func() { exit(err) }()
+
+	want := desired.ko.Spec.IAMInstanceProfile
+	if !iamInstanceProfileSet(want) {
+		return nil
+	}
+	if want.ARN != nil && want.Name != nil && iamInstanceProfileName(*want.ARN) != *want.Name {
+		return ackerr.NewTerminalError(fmt.Errorf(
+			"iamInstanceProfile.arn %q and iamInstanceProfile.name %q are different instance profiles",
+			*want.ARN, *want.Name,
+		))
+	}
+
+	resp, err := rm.sdkapi.DescribeIamInstanceProfileAssociations(ctx, &svcsdk.DescribeIamInstanceProfileAssociationsInput{
+		Filters: []svcsdktypes.Filter{{
+			Name:   aws.String("instance-id"),
+			Values: []string{aws.ToString(latest.ko.Status.InstanceID)},
+		}},
+	})
+	rm.metrics.RecordAPICall("READ_MANY", "DescribeIamInstanceProfileAssociations", err)
+	if err != nil {
+		return err
+	}
+
+	var current *svcsdktypes.IamInstanceProfileAssociation
+	for i := range resp.IamInstanceProfileAssociations {
+		a := &resp.IamInstanceProfileAssociations[i]
+		if a.State == svcsdktypes.IamInstanceProfileAssociationStateAssociating ||
+			a.State == svcsdktypes.IamInstanceProfileAssociationStateAssociated {
+			current = a
+		}
+	}
+
+	switch {
+	case current == nil:
+		_, err = rm.sdkapi.AssociateIamInstanceProfile(ctx, &svcsdk.AssociateIamInstanceProfileInput{
+			InstanceId:         latest.ko.Status.InstanceID,
+			IamInstanceProfile: iamInstanceProfileSpecification(want),
+		})
+		rm.metrics.RecordAPICall("UPDATE", "AssociateIamInstanceProfile", err)
+	case current.IamInstanceProfile != nil && iamInstanceProfileMatches(want, current.IamInstanceProfile.Arn):
+		// Already associated or being associated: wait for DescribeInstances to show it.
+	default:
+		_, err = rm.sdkapi.ReplaceIamInstanceProfileAssociation(ctx, &svcsdk.ReplaceIamInstanceProfileAssociationInput{
+			AssociationId:      current.AssociationId,
+			IamInstanceProfile: iamInstanceProfileSpecification(want),
+		})
+		rm.metrics.RecordAPICall("UPDATE", "ReplaceIamInstanceProfileAssociation", err)
+	}
+	if err != nil {
+		return err
+	}
+	return ackrequeue.NeededAfter(
+		errors.New("requeuing until the IAM instance profile is updated"),
+		requeueUntilReadyDuration,
+	)
+}
+
+func iamInstanceProfileSet(spec *v1alpha1.IAMInstanceProfileSpecification) bool {
+	return spec != nil && (spec.ARN != nil || spec.Name != nil)
+}
+
+func iamInstanceProfileSpecification(spec *v1alpha1.IAMInstanceProfileSpecification) *svcsdktypes.IamInstanceProfileSpecification {
+	return &svcsdktypes.IamInstanceProfileSpecification{Arn: spec.ARN, Name: spec.Name}
+}
+
+// iamInstanceProfileName returns the profile name in an instance profile ARN
+// (arn:PARTITION:iam::ACCOUNT:instance-profile/PATH/NAME), or "".
+func iamInstanceProfileName(arn string) string {
+	const marker = ":instance-profile/"
+	i := strings.Index(arn, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := arn[i+len(marker):]
+	return rest[strings.LastIndex(rest, "/")+1:]
+}
+
+// iamInstanceProfileMatches reports whether arn is the profile that spec
+// names, by its ARN, its name, or both.
+func iamInstanceProfileMatches(spec *v1alpha1.IAMInstanceProfileSpecification, arn *string) bool {
+	if !iamInstanceProfileSet(spec) || arn == nil {
+		return false
+	}
+	if spec.ARN != nil && *spec.ARN != *arn {
+		return false
+	}
+	if spec.Name != nil && *spec.Name != iamInstanceProfileName(*arn) {
+		return false
+	}
+	return true
+}
+
+// keepIAMInstanceProfileSpec returns the profile to put in the read's spec:
+// the spec's own when observed is the same profile, and observed when it's a
+// different one, so the difference is updated. When the spec has no profile it
+// returns the spec's as is, because the field isn't managed then.
+func keepIAMInstanceProfileSpec(spec, observed *v1alpha1.IAMInstanceProfileSpecification) *v1alpha1.IAMInstanceProfileSpecification {
+	if !iamInstanceProfileSet(spec) {
+		return spec.DeepCopy()
+	}
+	if observed != nil && iamInstanceProfileMatches(spec, observed.ARN) {
+		return spec.DeepCopy()
+	}
+	return observed
 }
 
 func isRunning(ko *v1alpha1.Instance) bool {
