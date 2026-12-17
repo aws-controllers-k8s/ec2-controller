@@ -589,18 +589,370 @@ func (rm *resourceManager) syncSGRules(
 	toDeleteIngress := missingGrants(latestIngress, desired.ko.Spec.IngressRules, selfID, ownerAccountID)
 	toDeleteEgress := missingGrants(latestEgress, desired.ko.Spec.EgressRules, selfID, ownerAccountID)
 
-	// Delete before create for the following reasons:
-	// - Updating a rule's description requires that it be removed before the updated version be added.
-	// - If there is an error with adding new rules, it occurs after deletion of old ones;
-	//   This is safer and closer to achieving desired resource state.
-	if err = rm.deleteSecurityGroupRules(ctx, latest, toDeleteIngress, toDeleteEgress); err != nil {
+	var ruleIDs map[bool]map[string]string
+	if (len(toAddIngress) > 0 && len(toDeleteIngress) > 0) || (len(toAddEgress) > 0 && len(toDeleteEgress) > 0) {
+		if ruleIDs, err = rm.getRuleIDs(ctx, latest, selfID, ownerAccountID); err != nil {
+			return err
+		}
+	}
+	ingress := planRuleSync(toAddIngress, toDeleteIngress, ruleIDs[false], selfID, ownerAccountID)
+	egress := planRuleSync(toAddEgress, toDeleteEgress, ruleIDs[true], selfID, ownerAccountID)
+	if n := ingress.noRuleID + egress.noRuleID; n > 0 {
+		rlog.Debug("no rule ID found for changed rules, replacing them by revoke and authorize", "count", n)
+	}
+
+	// Revoke, then modify in place, then authorize. A rule changed in place (same
+	// protocol, port range and source type, and found by rule ID) is never open in
+	// its old and new form at once and never missing: if AWS rejects the modify it
+	// keeps its old form, and a rejected authorize afterwards leaves its new form.
+	// Every other change is still revoked before it is authorized, so a rejected
+	// authorize leaves it revoked: a cleared description, a changed protocol, port
+	// range or source type, a cross-account group, a protocol without ports, or a
+	// rule with no rule ID.
+	if err = rm.deleteSecurityGroupRules(ctx, latest, ingress.revoke, egress.revoke); err != nil {
 		return err
 	}
-	if err = rm.createSecurityGroupRules(ctx, desired, toAddIngress, toAddEgress); err != nil {
+	if err = rm.modifySecurityGroupRules(ctx, latest, append(ingress.modify, egress.modify...)); err != nil {
+		return err
+	}
+	if err = rm.createSecurityGroupRules(ctx, desired, ingress.authorize, egress.authorize); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+// rulePlan is one direction's rule changes: revokes, in-place modifies and
+// authorizes, plus how many removed rules had no rule ID to modify.
+type rulePlan struct {
+	revoke    []*svcapitypes.IPPermission
+	modify    []ruleModify
+	authorize []*svcapitypes.IPPermission
+	noRuleID  int
+}
+
+// ruleModify changes the rule with ruleID in place into the grant to.
+type ruleModify struct {
+	ruleID string
+	to     *svcapitypes.IPPermission
+}
+
+// planRuleSync pairs each removed grant with an added grant that
+// ModifySecurityGroupRules can turn it into, first on the same source (a
+// description change), then within the same protocol, port range and source
+// type. A removed and an added grant sharing a source are never paired with
+// other grants, so no modify asks for a source another rule still holds.
+func planRuleSync(
+	toAdd []*svcapitypes.IPPermission,
+	toDelete []*svcapitypes.IPPermission,
+	ruleIDs map[string]string,
+	selfID string,
+	ownerAccountID string,
+) rulePlan {
+	plan := rulePlan{}
+	deleteUsed := make([]bool, len(toDelete))
+	addUsed := make([]bool, len(toAdd))
+	deleteIDs := make([]string, len(toDelete))
+	for i, d := range toDelete {
+		if len(toAdd) > 0 && modifiableGrant(d, ownerAccountID) {
+			deleteIDs[i] = ruleIDs[grantKey(d, selfID, ownerAccountID)]
+			if deleteIDs[i] == "" {
+				plan.noRuleID++
+			}
+		}
+	}
+	pair := func(i, j int) {
+		deleteUsed[i], addUsed[j] = true, true
+		plan.modify = append(plan.modify, ruleModify{ruleID: deleteIDs[i], to: toAdd[j]})
+	}
+	canPair := func(i, j int) bool {
+		return !deleteUsed[i] && !addUsed[j] && deleteIDs[i] != "" && modifiableGrant(toAdd[j], ownerAccountID) &&
+			!(grantDescription(toDelete[i]) != nil && grantDescription(toAdd[j]) == nil)
+	}
+
+	// Pass 1: same source, only the description differs.
+	for j, a := range toAdd {
+		for i, d := range toDelete {
+			if canPair(i, j) && sourceKey(d, selfID, ownerAccountID) == sourceKey(a, selfID, ownerAccountID) {
+				pair(i, j)
+				break
+			}
+		}
+	}
+
+	// Pass 2: same bucket, in grantKey order, skipping sources held on both sides.
+	shared := map[string]bool{}
+	for i, d := range toDelete {
+		if !deleteUsed[i] {
+			shared[sourceKey(d, selfID, ownerAccountID)] = true
+		}
+	}
+	for j, a := range toAdd {
+		if !addUsed[j] && shared[sourceKey(a, selfID, ownerAccountID)] {
+			addUsed[j] = true
+			plan.authorize = append(plan.authorize, a)
+			for i, d := range toDelete {
+				if !deleteUsed[i] && sourceKey(d, selfID, ownerAccountID) == sourceKey(a, selfID, ownerAccountID) {
+					deleteUsed[i] = true
+					plan.revoke = append(plan.revoke, d)
+				}
+			}
+		}
+	}
+	addOrder := sortedByGrantKey(toAdd, selfID, ownerAccountID)
+	deleteOrder := sortedByGrantKey(toDelete, selfID, ownerAccountID)
+	for _, j := range addOrder {
+		for _, i := range deleteOrder {
+			if canPair(i, j) && bucketKey(toDelete[i], selfID, ownerAccountID) == bucketKey(toAdd[j], selfID, ownerAccountID) {
+				pair(i, j)
+				break
+			}
+		}
+	}
+
+	for i, d := range toDelete {
+		if !deleteUsed[i] {
+			plan.revoke = append(plan.revoke, d)
+		}
+	}
+	for j, a := range toAdd {
+		if !addUsed[j] {
+			plan.authorize = append(plan.authorize, a)
+		}
+	}
+	return plan
+}
+
+// modifiableGrant reports whether ModifySecurityGroupRules can express grant:
+// a port-carrying protocol with both ports set, and one source that is a CIDR,
+// a prefix list, or a same-account group referenced by ID (or itself).
+func modifiableGrant(grant *svcapitypes.IPPermission, ownerAccountID string) bool {
+	c := canonicalGrant(grant, "", ownerAccountID)
+	if c == nil || c.IPProtocol == nil || c.FromPort == nil || c.ToPort == nil {
+		return false
+	}
+	if _, ok := portCarryingProtocols[*c.IPProtocol]; !ok {
+		return false
+	}
+	if sourceType(c) != "group" {
+		return sourceType(c) != ""
+	}
+	p := c.UserIDGroupPairs[0]
+	return p.GroupName == nil && p.UserID == nil
+}
+
+// canonicalGrant returns a one-source grant in the form grantKey compares.
+func canonicalGrant(grant *svcapitypes.IPPermission, selfID string, ownerAccountID string) *svcapitypes.IPPermission {
+	canonical := canonicalizeRuleList([]*svcapitypes.IPPermission{grant.DeepCopy()}, selfID, ownerAccountID)
+	if len(canonical) != 1 {
+		return nil
+	}
+	return canonical[0]
+}
+
+// sourceType names the kind of source a one-source grant has, or "" for none.
+func sourceType(grant *svcapitypes.IPPermission) string {
+	switch {
+	case len(grant.IPRanges) == 1:
+		return "ipv4"
+	case len(grant.IPv6Ranges) == 1:
+		return "ipv6"
+	case len(grant.PrefixListIDs) == 1:
+		return "prefix"
+	case len(grant.UserIDGroupPairs) == 1:
+		return "group"
+	}
+	return ""
+}
+
+// grantDescription returns a one-source grant's description.
+func grantDescription(grant *svcapitypes.IPPermission) *string {
+	switch {
+	case len(grant.IPRanges) == 1:
+		return grant.IPRanges[0].Description
+	case len(grant.IPv6Ranges) == 1:
+		return grant.IPv6Ranges[0].Description
+	case len(grant.PrefixListIDs) == 1:
+		return grant.PrefixListIDs[0].Description
+	case len(grant.UserIDGroupPairs) == 1:
+		return grant.UserIDGroupPairs[0].Description
+	}
+	return nil
+}
+
+// sourceKey is grantKey without the description.
+func sourceKey(grant *svcapitypes.IPPermission, selfID string, ownerAccountID string) string {
+	g := grant.DeepCopy()
+	for _, r := range g.IPRanges {
+		r.Description = nil
+	}
+	for _, r := range g.IPv6Ranges {
+		r.Description = nil
+	}
+	for _, l := range g.PrefixListIDs {
+		l.Description = nil
+	}
+	for _, p := range g.UserIDGroupPairs {
+		p.Description = nil
+	}
+	return grantKey(g, selfID, ownerAccountID)
+}
+
+// bucketKey is the protocol, port range and source type of a one-source grant.
+func bucketKey(grant *svcapitypes.IPPermission, selfID string, ownerAccountID string) string {
+	c := canonicalGrant(grant, selfID, ownerAccountID)
+	if c == nil {
+		return ""
+	}
+	return ruleAggregationKey(c) + "|" + sourceType(c)
+}
+
+// sortedByGrantKey returns the indexes of grants in grantKey order.
+func sortedByGrantKey(grants []*svcapitypes.IPPermission, selfID string, ownerAccountID string) []int {
+	keys := make([]string, len(grants))
+	order := make([]int, len(grants))
+	for i, g := range grants {
+		keys[i] = grantKey(g, selfID, ownerAccountID)
+		order[i] = i
+	}
+	sort.SliceStable(order, func(a, b int) bool { return keys[order[a]] < keys[order[b]] })
+	return order
+}
+
+// getRuleIDs reads the group's rules and maps each to its rule ID, keyed by
+// direction (true for egress) and grantKey.
+func (rm *resourceManager) getRuleIDs(
+	ctx context.Context,
+	r *resource,
+	selfID string,
+	ownerAccountID string,
+) (ids map[bool]map[string]string, err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.getRuleIDs")
+	defer func() { exit(err) }()
+
+	input := &svcsdk.DescribeSecurityGroupRulesInput{
+		Filters: []svcsdktypes.Filter{{Name: aws.String("group-id"), Values: []string{*r.ko.Status.ID}}},
+	}
+	var rules []svcsdktypes.SecurityGroupRule
+	for {
+		resp, err := rm.sdkapi.DescribeSecurityGroupRules(ctx, input)
+		rm.metrics.RecordAPICall("READ_MANY", "DescribeSecurityGroupRules", err)
+		if err != nil {
+			return nil, err
+		}
+		rules = append(rules, resp.SecurityGroupRules...)
+		if resp.NextToken == nil || *resp.NextToken == "" {
+			break
+		}
+		input.NextToken = resp.NextToken
+	}
+	return ruleIDsByGrant(rules, selfID, ownerAccountID), nil
+}
+
+// ruleIDsByGrant maps each rule to its ID, keyed by direction (true for
+// egress) and the grantKey of the rule as a one-source grant.
+func ruleIDsByGrant(
+	rules []svcsdktypes.SecurityGroupRule,
+	selfID string,
+	ownerAccountID string,
+) map[bool]map[string]string {
+	ids := map[bool]map[string]string{false: {}, true: {}}
+	for _, r := range rules {
+		if r.SecurityGroupRuleId == nil {
+			continue
+		}
+		g := &svcapitypes.IPPermission{IPProtocol: r.IpProtocol, FromPort: int32To64(r.FromPort), ToPort: int32To64(r.ToPort)}
+		switch {
+		case r.CidrIpv4 != nil:
+			g.IPRanges = []*svcapitypes.IPRange{{CIDRIP: r.CidrIpv4, Description: r.Description}}
+		case r.CidrIpv6 != nil:
+			g.IPv6Ranges = []*svcapitypes.IPv6Range{{CIDRIPv6: r.CidrIpv6, Description: r.Description}}
+		case r.PrefixListId != nil:
+			g.PrefixListIDs = []*svcapitypes.PrefixListID{{PrefixListID: r.PrefixListId, Description: r.Description}}
+		case r.ReferencedGroupInfo != nil:
+			g.UserIDGroupPairs = []*svcapitypes.UserIDGroupPair{{
+				GroupID: r.ReferencedGroupInfo.GroupId, UserID: r.ReferencedGroupInfo.UserId, Description: r.Description,
+			}}
+		default:
+			continue
+		}
+		ids[aws.ToBool(r.IsEgress)][grantKey(g, selfID, ownerAccountID)] = *r.SecurityGroupRuleId
+	}
+	return ids
+}
+
+func int32To64(v *int32) *int64 {
+	if v == nil {
+		return nil
+	}
+	n := int64(*v)
+	return &n
+}
+
+// modifySecurityGroupRules changes each rule in place into its new grant.
+func (rm *resourceManager) modifySecurityGroupRules(
+	ctx context.Context,
+	r *resource,
+	modifies []ruleModify,
+) (err error) {
+	rlog := ackrtlog.FromContext(ctx)
+	exit := rlog.Trace("rm.modifySecurityGroupRules")
+	defer func() { exit(err) }()
+
+	updates := make([]svcsdktypes.SecurityGroupRuleUpdate, 0, len(modifies))
+	for _, m := range modifies {
+		updates = append(updates, svcsdktypes.SecurityGroupRuleUpdate{
+			SecurityGroupRuleId: aws.String(m.ruleID),
+			SecurityGroupRule:   newSecurityGroupRuleRequest(m.to, r.ko.Status.ID),
+		})
+	}
+	// Sent in batches of 1000, like authorize and revoke.
+	for i := 0; i < len(updates); i += 1000 {
+		end := min(i+1000, len(updates))
+		_, err = rm.sdkapi.ModifySecurityGroupRules(ctx, &svcsdk.ModifySecurityGroupRulesInput{
+			GroupId:            r.ko.Status.ID,
+			SecurityGroupRules: updates[i:end],
+		})
+		rm.metrics.RecordAPICall("UPDATE", "ModifySecurityGroupRules", err)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newSecurityGroupRuleRequest builds the whole rule Modify replaces a rule
+// with from a grant planRuleSync accepted; a self-reference gets selfID.
+func newSecurityGroupRuleRequest(grant *svcapitypes.IPPermission, selfID *string) *svcsdktypes.SecurityGroupRuleRequest {
+	req := &svcsdktypes.SecurityGroupRuleRequest{
+		IpProtocol:  grant.IPProtocol,
+		FromPort:    int64To32(grant.FromPort),
+		ToPort:      int64To32(grant.ToPort),
+		Description: grantDescription(grant),
+	}
+	switch {
+	case len(grant.IPRanges) == 1:
+		req.CidrIpv4 = grant.IPRanges[0].CIDRIP
+	case len(grant.IPv6Ranges) == 1:
+		req.CidrIpv6 = grant.IPv6Ranges[0].CIDRIPv6
+	case len(grant.PrefixListIDs) == 1:
+		req.PrefixListId = grant.PrefixListIDs[0].PrefixListID
+	case len(grant.UserIDGroupPairs) == 1:
+		req.ReferencedGroupId = grant.UserIDGroupPairs[0].GroupID
+		if req.ReferencedGroupId == nil {
+			req.ReferencedGroupId = selfID
+		}
+	}
+	return req
+}
+
+func int64To32(v *int64) *int32 {
+	if v == nil {
+		return nil
+	}
+	n := int32(*v)
+	return &n
 }
 
 // ruleIdentity returns the security group ID and owner account that rule keys

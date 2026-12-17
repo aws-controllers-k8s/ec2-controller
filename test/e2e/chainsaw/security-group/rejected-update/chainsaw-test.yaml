@@ -1,0 +1,438 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# A spec edit that AWS partly rejects. Each test adds a rule that references a
+# security group that doesn't exist (sg-0badbadbad0000000), so AWS rejects the
+# authorize with InvalidGroup.NotFound. The controller's hand-written rule sync
+# (syncSGRules in pkg/resource/security_group/hooks.go) must leave the rules it
+# isn't asked to remove in AWS when that happens, and change a changed rule in
+# place, not revoke it and leave it missing.
+#
+# Each test checks that:
+#   - the SecurityGroup reports the rejection (ACK.Recoverable)
+#   - AWS still holds every rule the edit keeps or changes, with the same rule IDs
+#   - removing the rejected rule lets the SecurityGroup sync, with the same rule IDs
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-rejected-update-unchanged-rules
+spec:
+  description: 'SecurityGroup whose rules are written with protocol 6 gets a rule AWS rejects: every existing rule stays in AWS.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: rejected-update
+    - name: idPath
+      value: '{.status.id}'
+    - name: rulesQuery
+      value: 'sort_by(SecurityGroupRules[?!IsEgress], &join(`":"`, [to_string(FromPort), CidrIpv4 || ReferencedGroupInfo.GroupId || `""`]))[].{port: FromPort, cidr: CidrIpv4, group: ReferencedGroupInfo.GroupId, description: Description, id: SecurityGroupRuleId}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: rejected-update-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: rules-protocol-number.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: rejected-update
+      try:
+        - description: Record the rules AWS holds
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (length(json_parse($stdout))): 3
+            outputs:
+              - name: before
+                value: (json_parse($stdout))
+        - description: Add a rule that references a security group that doesn't exist
+          apply:
+            file: rules-protocol-number-update-1.yaml
+        - description: Wait for the SecurityGroup to report the rejection
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Recoverable']):
+                  - status: "True"
+                    (contains(message, 'InvalidGroup.NotFound')): true
+        - description: AWS still holds every rule, with the same rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout) == $before): true
+        - description: Remove the rejected rule
+          apply:
+            file: rules-protocol-number.yaml
+        - description: Wait for a reconcile after the change
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation): true
+        - description: AWS holds the same rules, with the same rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout) == $before): true
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-rejected-update-cidr-change
+spec:
+  description: 'SecurityGroup edit that changes a rule''s CIDR and adds a rule AWS rejects: the changed rule is modified in place and stays in AWS.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: rejected-update
+    - name: idPath
+      value: '{.status.id}'
+    - name: rulesQuery
+      value: 'sort_by(SecurityGroupRules[?!IsEgress], &join(`":"`, [to_string(FromPort), CidrIpv4 || ReferencedGroupInfo.GroupId || `""`]))[].{port: FromPort, cidr: CidrIpv4, group: ReferencedGroupInfo.GroupId, description: Description, id: SecurityGroupRuleId}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: rejected-update-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: rules.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: rejected-update
+      try:
+        - description: Record the rules AWS holds
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.0.0.0/8
+                  description: bastion
+                - port: 443
+                  cidr: 10.0.0.0/8
+                - port: 443
+                  cidr: 192.168.0.0/16
+            outputs:
+              - name: before
+                value: (json_parse($stdout))
+        - description: Change port 22's CIDR and add a rule that references a security group that doesn't exist
+          apply:
+            file: cidr-update-1.yaml
+        - description: Wait for the SecurityGroup to report the rejection
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Recoverable']):
+                  - status: "True"
+                    (contains(message, 'InvalidGroup.NotFound')): true
+        - description: Port 22 has the new CIDR under the same rule ID, and the other rules are unchanged
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.1.0.0/16
+                  description: bastion
+                  id: ($before[0].id)
+                - port: 443
+                  cidr: 10.0.0.0/8
+                  id: ($before[1].id)
+                - port: 443
+                  cidr: 192.168.0.0/16
+                  id: ($before[2].id)
+        - description: Remove the rejected rule
+          apply:
+            file: cidr-update-2.yaml
+        - description: Wait for a reconcile after the change
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation): true
+        - description: AWS holds the spec's rules, with the same rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.1.0.0/16
+                  description: bastion
+                  id: ($before[0].id)
+                - port: 443
+                  cidr: 10.0.0.0/8
+                  id: ($before[1].id)
+                - port: 443
+                  cidr: 192.168.0.0/16
+                  id: ($before[2].id)
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: security-group-rejected-update-description-change
+spec:
+  description: 'SecurityGroup edit that changes a rule''s description and adds a rule AWS rejects: the changed rule is modified in place and stays in AWS.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: SecurityGroup
+    - name: name
+      value: rejected-update
+    - name: idPath
+      value: '{.status.id}'
+    - name: rulesQuery
+      value: 'sort_by(SecurityGroupRules[?!IsEgress], &join(`":"`, [to_string(FromPort), CidrIpv4 || ReferencedGroupInfo.GroupId || `""`]))[].{port: FromPort, cidr: CidrIpv4, group: ReferencedGroupInfo.GroupId, description: Description, id: SecurityGroupRuleId}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: rejected-update-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the SecurityGroup
+          apply:
+            file: rules.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: rejected-update
+      try:
+        - description: Record the rules AWS holds
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.0.0.0/8
+                  description: bastion
+                - port: 443
+                  cidr: 10.0.0.0/8
+                - port: 443
+                  cidr: 192.168.0.0/16
+            outputs:
+              - name: before
+                value: (json_parse($stdout))
+        - description: Change port 22's description and add a rule that references a security group that doesn't exist
+          apply:
+            file: description-update-1.yaml
+        - description: Wait for the SecurityGroup to report the rejection
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              status:
+                (conditions[?type == 'ACK.Recoverable']):
+                  - status: "True"
+                    (contains(message, 'InvalidGroup.NotFound')): true
+        - description: Port 22 has the new description under the same rule ID, and the other rules are unchanged
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.0.0.0/8
+                  description: bastion host
+                  id: ($before[0].id)
+                - port: 443
+                  cidr: 10.0.0.0/8
+                  id: ($before[1].id)
+                - port: 443
+                  cidr: 192.168.0.0/16
+                  id: ($before[2].id)
+        - description: Remove the rejected rule
+          apply:
+            file: description-update-2.yaml
+        - description: Wait for a reconcile after the change
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              (((status.conditions || `[]`)[?type == 'ACK.ResourceSynced' && status == 'True'] | [0].observedGeneration || `-1`) >= metadata.generation): true
+        - description: AWS holds the spec's rules, with the same rule IDs
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+              - name: QUERY
+                value: ($rulesQuery)
+            content: |-
+              aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$AWS_ID" --output json --query "$QUERY"
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                - port: 22
+                  cidr: 10.0.0.0/8
+                  description: bastion host
+                  id: ($before[0].id)
+                - port: 443
+                  cidr: 10.0.0.0/8
+                  id: ($before[1].id)
+                - port: 443
+                  cidr: 192.168.0.0/16
+                  id: ($before[2].id)
+      catch:
+        - describe:
+            apiVersion: ($apiVersion)
+            kind: ($kind)
+            name: ($name)
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-security-groups --group-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidGroup.NotFound
