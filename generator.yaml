@@ -369,6 +369,14 @@ operations:
     custom_check_required_fields_missing_method: checkForMissingRequiredFields
 resources:
   CapacityReservation:
+    exceptions:
+      # Invalid input. AWS returns Unsupported for an instance type that
+      # doesn't exist or isn't offered in the Availability Zone.
+      terminal_codes:
+        - InvalidParameterValue
+        - InvalidParameterCombination
+        - MissingParameter
+        - Unsupported
     fields:
       Tags:
         from:

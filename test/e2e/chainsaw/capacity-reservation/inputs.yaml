@@ -43,8 +43,14 @@ updates:
 # rejects anything but an internal JSON shape ("Key 'action' not found in the
 # AdditionalInfo")
 - tags: []
-# No invalid spec: generator.yaml declares no terminal codes for
-# CapacityReservation, so an AWS 400 is retried instead of making it Terminal
+# Nothing is reserved: AWS rejects the count before it reserves capacity
+invalid:
+  spec:
+    instanceType: t3.nano
+    instancePlatform: Linux/UNIX
+    availabilityZone: $AZ
+    instanceCount: 0
+  message: "InvalidParameterValue: 0 is an invalid value for InstanceCount. InstanceCount must be between 1 and 1000."
 # It stays in describe's output after it's gone
 deleted: "CapacityReservations[0].State == 'cancelled'"
 checks:
