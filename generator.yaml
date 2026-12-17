@@ -1,7 +1,6 @@
 ignore:
   shape_names:
     - ConnectionTrackingSpecificationRequest
-    - EnaSrdSpecificationRequest
     - OperatorRequest
   operations:
     - ModifyTransitGateway
@@ -119,6 +118,7 @@ ignore:
     - InstanceIpv6Address.IsPrimaryIpv6
     - InstanceNetworkInterfaceSpecification.PrimaryIpv6
     - InstanceNetworkInterfaceSpecification.EnaQueueCount
+    - InstanceNetworkInterfaceSpecification.EnaSrdSpecification
     - EbsBlockDevice.AvailabilityZone
     - EbsBlockDevice.AvailabilityZoneId
     - EbsBlockDevice.VolumeInitializationRate
