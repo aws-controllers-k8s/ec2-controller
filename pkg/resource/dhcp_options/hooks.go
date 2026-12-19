@@ -40,14 +40,14 @@ func (rm *resourceManager) customUpdateDHCPOptions(
 	// If the `modify` calls (i.e. `sync`) do NOT return
 	// an error, then the update was successful and desired.Spec
 	// (now updated.Spec) reflects the latest resource state.
+	//
+	// Do not replace `updated` with a fresh read here: a read taken
+	// before tags.Sync returns the old tags, and the runtime would
+	// patch them back onto the CR's spec.
 	updated = rm.concreteResource(desired.DeepCopy())
 
 	if delta.DifferentAt("Spec.VPC") {
 		if err = rm.syncVPCs(ctx, desired, latest); err != nil {
-			return nil, err
-		}
-		updated, err = rm.sdkFind(ctx, desired)
-		if err != nil {
 			return nil, err
 		}
 	}
