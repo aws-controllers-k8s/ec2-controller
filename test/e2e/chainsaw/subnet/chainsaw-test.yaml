@@ -26,6 +26,11 @@
 #   - ipv6Native: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - outpostARN: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - subnet-dualstack: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)
+#   - subnet-minimal: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)
+#   - subnet-with-route-table: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)
+#   - subnet: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:

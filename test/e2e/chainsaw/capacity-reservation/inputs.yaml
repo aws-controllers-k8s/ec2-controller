@@ -78,3 +78,5 @@ skip:
     placementGroupARN: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     startDate: "only a future-dated reservation can change it, and those have a large minimum size"
     tenancy: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
+  stability:
+    capacity-reservation: "unset availabilityZoneID never stops differing from AWS's value, so every reconcile updates (aws-controllers-k8s/community#3165)"

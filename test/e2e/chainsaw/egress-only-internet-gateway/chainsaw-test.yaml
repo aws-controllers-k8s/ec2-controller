@@ -15,7 +15,7 @@ kind: Test
 metadata:
   name: egress-only-internet-gateway
 spec:
-  description: 'EgressOnlyInternetGateway lifecycle: create, apply each update, delete.'
+  description: 'EgressOnlyInternetGateway lifecycle: create, apply each update, check it has stopped changing, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -154,6 +154,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: EgressOnlyInternetGateway
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -261,6 +268,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: EgressOnlyInternetGateway
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

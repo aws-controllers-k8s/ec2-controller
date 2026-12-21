@@ -16,7 +16,7 @@ kind: Test
 metadata:
   name: route-table
 spec:
-  description: 'RouteTable lifecycle: create, apply each update, delete.'
+  description: 'RouteTable lifecycle: create, apply each update, check it has stopped changing, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -204,6 +204,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: RouteTable
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -276,6 +283,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: RouteTable
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

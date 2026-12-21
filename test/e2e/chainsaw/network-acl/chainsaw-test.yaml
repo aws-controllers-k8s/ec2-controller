@@ -10,6 +10,8 @@
 #   - vpcRef
 # Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again):
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - network-acl-with-entries: associations never match: the spec holds subnetRef, the read holds association IDs, so every reconcile updates (aws-controllers-k8s/community#3247)
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -17,7 +19,7 @@ kind: Test
 metadata:
   name: network-acl
 spec:
-  description: 'NetworkACL lifecycle: create, apply each update, delete.'
+  description: 'NetworkACL lifecycle: create, apply each update, check it has stopped changing, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -228,6 +230,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: NetworkACL
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

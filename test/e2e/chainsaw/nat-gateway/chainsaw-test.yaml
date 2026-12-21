@@ -15,6 +15,9 @@
 #   - connectivityType: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - subnetID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - nat-gateway-public: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityMode and vpcID (aws-controllers-k8s/community#3244)
+#   - nat-gateway: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityMode and vpcID (aws-controllers-k8s/community#3244)
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:

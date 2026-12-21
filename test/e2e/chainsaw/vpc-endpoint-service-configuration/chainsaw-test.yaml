@@ -16,6 +16,8 @@
 #   - networkLoadBalancerARNs: never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)
 #   - privateDNSName: setting it works, but removing it is never applied (aws-controllers-k8s/community#3200)
 #   - supportedIPAddressTypes: never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)
+# No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - vpc-endpoint-service-configuration-gateway: unset supportedRegions never stops differing from AWS's empty list, so every reconcile updates (aws-controllers-k8s/community#3244)
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -23,7 +25,7 @@ kind: Test
 metadata:
   name: vpc-endpoint-service-configuration
 spec:
-  description: 'VPCEndpointServiceConfiguration lifecycle: create, apply each update, delete.'
+  description: 'VPCEndpointServiceConfiguration lifecycle: create, apply each update, check it has stopped changing, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -452,6 +454,13 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: VPCEndpointServiceConfiguration
             name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml

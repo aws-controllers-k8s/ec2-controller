@@ -89,3 +89,5 @@ skip:
     peerRegion: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     peerVPCID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     vpcID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
+  stability:
+    vpc-peering-connection: "the read puts the accepter's allowDNSResolutionFromRemoteVPC into the wrong field, so it never matches and every reconcile updates (aws-controllers-k8s/community#3171)"
