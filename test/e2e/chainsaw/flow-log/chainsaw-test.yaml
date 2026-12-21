@@ -127,25 +127,57 @@ spec:
               exit $failed
     - name: create
       bindings:
-        - name: terminalMessage
+        - name: invalidMessage1
           value: 'InvalidParameter: LogDestination can''t be empty'
+        - name: invalidMessage2
+          value: 'InvalidParameterValue: '
+        - name: invalidMessage3
+          value: does not exist
       try:
         - description: Create the FlowLog
           apply:
             file: flow-log.yaml
-        - description: Create a FlowLog with an invalid spec
+        - description: Create a FlowLog with invalid spec no-destination
           apply:
-            file: flow-log-invalid.yaml
-        - description: Check the invalid FlowLog is Terminal
+            file: flow-log-invalid-no-destination.yaml
+        - description: Check invalid spec no-destination's FlowLog is Terminal
           assert:
             resource:
               apiVersion: ec2.services.k8s.aws/v1alpha1
               kind: FlowLog
               metadata:
-                name: flow-log-invalid
+                name: flow-log-invalid-no-destination
               status:
                 (conditions[?type == 'ACK.Terminal']):
-                  - (contains(message, $terminalMessage)): true
+                  - (contains(message, $invalidMessage1)): true
+                    status: "True"
+        - description: Create a FlowLog with invalid spec bad-resource-type
+          apply:
+            file: flow-log-invalid-bad-resource-type.yaml
+        - description: Check invalid spec bad-resource-type's FlowLog is Terminal
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: FlowLog
+              metadata:
+                name: flow-log-invalid-bad-resource-type
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - (contains(message, $invalidMessage2)): true
+                    status: "True"
+        - description: Create a FlowLog with invalid spec missing-bucket
+          apply:
+            file: flow-log-invalid-missing-bucket.yaml
+        - description: Check invalid spec missing-bucket's FlowLog is Recoverable
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: FlowLog
+              metadata:
+                name: flow-log-invalid-missing-bucket
+              status:
+                (conditions[?type == 'ACK.Recoverable']):
+                  - (contains(message, $invalidMessage3)): true
                     status: "True"
     - name: wait-synced
       use:
