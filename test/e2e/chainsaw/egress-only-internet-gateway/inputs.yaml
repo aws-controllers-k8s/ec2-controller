@@ -12,6 +12,26 @@ dependencies:
     name: eigw-vpc
   spec:
     cidrBlocks: [10.0.0.0/16]
+# test_egress_only_internet_gateway.py's test_multiple_eigws_different_vpcs:
+# a gateway in another VPC must not be taken for this one
+- apiVersion: ec2.services.k8s.aws/v1alpha1
+  kind: VPC
+  metadata:
+    name: eigw-vpc-other
+  spec:
+    cidrBlocks: [10.1.0.0/16]
+- apiVersion: ec2.services.k8s.aws/v1alpha1
+  kind: EgressOnlyInternetGateway
+  metadata:
+    name: eigw-other
+  spec:
+    vpcRef:
+      from:
+        name: eigw-vpc-other
+# Waits for the other gateway to exist before this one is created
+values:
+- name: OTHER_EIGW_ID
+  command: kubectl get egressonlyinternetgateway eigw-other -n $NAMESPACE -o jsonpath='{.status.id}'
 create:
   vpcRef:
     from:

@@ -22,6 +22,12 @@
 #   - trafficType: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - flow-log: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: destinationOptions and logFormat (aws-controllers-k8s/community#3244)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateFlowLog, not the generated update
+#   - hooks change what's read back from AWS: sdk_read_many_post_build_request, sdk_read_many_pre_build_request
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_request, sdk_create_post_set_output
+#   - hooks change the delete: sdk_delete_post_build_request, sdk_delete_post_request
+#   - hooks change adoption: post_populate_resource_from_annotation
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -122,7 +128,7 @@ spec:
     - name: create
       bindings:
         - name: terminalMessage
-          value: InvalidParameter
+          value: 'InvalidParameter: LogDestination can''t be empty'
       try:
         - description: Create the FlowLog
           apply:
@@ -163,7 +169,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
+                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
                 --argjson resourceType "$(id=$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].ResourceId' --output text) && case "$id" in vpc-*) echo '"VPC"' ;; subnet-*) echo '"Subnet"' ;; eni-*) echo '"NetworkInterface"' ;; tgw-attach-*) echo '"TransitGatewayAttachment"' ;; tgw-*) echo '"TransitGateway"' ;; *) echo "\"$id\"" ;; esac)" \
                 --argjson resource "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0]')" \
                 '$ARGS.named'
@@ -216,7 +222,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
+                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
                 --argjson resourceType "$(id=$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].ResourceId' --output text) && case "$id" in vpc-*) echo '"VPC"' ;; subnet-*) echo '"Subnet"' ;; eni-*) echo '"NetworkInterface"' ;; tgw-attach-*) echo '"TransitGatewayAttachment"' ;; tgw-*) echo '"TransitGateway"' ;; *) echo "\"$id\"" ;; esac)" \
                 --argjson resource "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0]')" \
                 '$ARGS.named'
@@ -269,7 +275,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
+                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
                 --argjson resourceType "$(id=$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].ResourceId' --output text) && case "$id" in vpc-*) echo '"VPC"' ;; subnet-*) echo '"Subnet"' ;; eni-*) echo '"NetworkInterface"' ;; tgw-attach-*) echo '"TransitGatewayAttachment"' ;; tgw-*) echo '"TransitGateway"' ;; *) echo "\"$id\"" ;; esac)" \
                 --argjson resource "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0]')" \
                 '$ARGS.named'
@@ -471,7 +477,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
+                --argjson describeFlowLogs "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].{logDestination: LogDestination, logDestinationType: LogDestinationType, maxAggregationInterval: MaxAggregationInterval, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), trafficType: TrafficType}')" \
                 --argjson resourceType "$(id=$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0].ResourceId' --output text) && case "$id" in vpc-*) echo '"VPC"' ;; subnet-*) echo '"Subnet"' ;; eni-*) echo '"NetworkInterface"' ;; tgw-attach-*) echo '"TransitGatewayAttachment"' ;; tgw-*) echo '"TransitGateway"' ;; *) echo "\"$id\"" ;; esac)" \
                 --argjson resource "$(aws ec2 describe-flow-logs --flow-log-ids $AWS_ID --query 'FlowLogs[0]')" \
                 '$ARGS.named'

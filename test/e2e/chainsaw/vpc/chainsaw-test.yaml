@@ -3,6 +3,7 @@
 #
 # Create variants, each with its own test:
 #   - vpc-disallowed
+#   - vpc-disallowed-full
 #   - vpc-dedicated
 # Checked in AWS:
 #   - cidrBlocks
@@ -25,7 +26,14 @@
 #   - ipv6NetmaskLength: create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable
 #   - ipv6Pool: create-only: AssociateVpcCidrBlock adds another block but can't change this one, so it should be marked is_immutable
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
+#   - vpc-disallowed-full: unset instanceTenancy is never late-initialized, so it never stops differing from AWS's default and every reconcile updates (aws-controllers-k8s/community#3244)
 #   - vpc: disallowSecurityGroupDefaultRules: false never stops differing once AWS has deleted the rules (aws-controllers-k8s/community#3162), and a removed CIDR block is still read back while AWS lists it as disassociated (aws-controllers-k8s/community#3246), so every reconcile updates
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateVPC, not the generated update
+#   - hooks change the spec's comparison with AWS (the stability check covers it): delta_pre_compare
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - cidrBlocks: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -82,7 +90,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson enableDNSHostnames "$(aws ec2 describe-vpc-attribute --attribute enableDnsHostnames --vpc-id $AWS_ID --query 'EnableDnsHostnames.Value')" \
                 --argjson enableDNSSupport "$(aws ec2 describe-vpc-attribute --attribute enableDnsSupport --vpc-id $AWS_ID --query 'EnableDnsSupport.Value')" \
                 --argjson enableNetworkAddressUsageMetrics "$(aws ec2 describe-vpc-attribute --attribute enableNetworkAddressUsageMetrics --vpc-id $AWS_ID --query 'EnableNetworkAddressUsageMetrics.Value')" \
@@ -132,7 +140,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson disallowSecurityGroupDefaultRules "$(aws ec2 describe-security-groups --filters Name=vpc-id,Values=$AWS_ID Name=group-name,Values=default --query 'length(SecurityGroups[0].IpPermissions) == `0` && length(SecurityGroups[0].IpPermissionsEgress) == `0`')" \
                 --argjson enableDNSHostnames "$(aws ec2 describe-vpc-attribute --attribute enableDnsHostnames --vpc-id $AWS_ID --query 'EnableDnsHostnames.Value')" \
                 --argjson enableDNSSupport "$(aws ec2 describe-vpc-attribute --attribute enableDnsSupport --vpc-id $AWS_ID --query 'EnableDnsSupport.Value')" \
@@ -183,7 +191,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson enableDNSHostnames "$(aws ec2 describe-vpc-attribute --attribute enableDnsHostnames --vpc-id $AWS_ID --query 'EnableDnsHostnames.Value')" \
                 --argjson enableDNSSupport "$(aws ec2 describe-vpc-attribute --attribute enableDnsSupport --vpc-id $AWS_ID --query 'EnableDnsSupport.Value')" \
                 --argjson enableNetworkAddressUsageMetrics "$(aws ec2 describe-vpc-attribute --attribute enableNetworkAddressUsageMetrics --vpc-id $AWS_ID --query 'EnableNetworkAddressUsageMetrics.Value')" \
@@ -282,6 +290,76 @@ spec:
           bindings:
             - name: controller
               value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-vpcs --vpc-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidVpcID.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: vpc-disallowed-full
+spec:
+  description: 'VPC lifecycle, variant disallowed-full: Default security group rules removed at create, with every attribute set.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: VPC
+    - name: name
+      value: vpc-disallowed-full
+    - name: idPath
+      value: '{.status.vpcID}'
+  steps:
+    - name: create
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc-disallowed-full.yaml
+    - name: wait-synced
+      use:
+        template: ../_templates/assert-synced.yaml
+    - name: check-created
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, $name).status.vpcID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson disallowSecurityGroupDefaultRules "$(aws ec2 describe-security-groups --filters Name=vpc-id,Values=$AWS_ID Name=group-name,Values=default --query 'length(SecurityGroups[0].IpPermissions) == `0` && length(SecurityGroups[0].IpPermissionsEgress) == `0`')" \
+                --argjson enableDNSHostnames "$(aws ec2 describe-vpc-attribute --attribute enableDnsHostnames --vpc-id $AWS_ID --query 'EnableDnsHostnames.Value')" \
+                --argjson enableDNSSupport "$(aws ec2 describe-vpc-attribute --attribute enableDnsSupport --vpc-id $AWS_ID --query 'EnableDnsSupport.Value')" \
+                --argjson enableNetworkAddressUsageMetrics "$(aws ec2 describe-vpc-attribute --attribute enableNetworkAddressUsageMetrics --vpc-id $AWS_ID --query 'EnableNetworkAddressUsageMetrics.Value')" \
+                --argjson resource "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0]')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                disallowSecurityGroupDefaultRules: true
+                enableDNSHostnames: false
+                enableDNSSupport: true
+                enableNetworkAddressUsageMetrics: false
+                resource:
+                  (sort(CidrBlockAssociationSet[?CidrBlockState.State == 'associated'][].CidrBlock)):
+                    - 10.0.0.0/16
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: VPC
+            name: ($name)
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -436,7 +514,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeVPCs "$(aws ec2 describe-vpcs --vpc-ids $AWS_ID --query 'Vpcs[0].{instanceTenancy: InstanceTenancy, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson enableDNSHostnames "$(aws ec2 describe-vpc-attribute --attribute enableDnsHostnames --vpc-id $AWS_ID --query 'EnableDnsHostnames.Value')" \
                 --argjson enableDNSSupport "$(aws ec2 describe-vpc-attribute --attribute enableDnsSupport --vpc-id $AWS_ID --query 'EnableDnsSupport.Value')" \
                 --argjson enableNetworkAddressUsageMetrics "$(aws ec2 describe-vpc-attribute --attribute enableNetworkAddressUsageMetrics --vpc-id $AWS_ID --query 'EnableNetworkAddressUsageMetrics.Value')" \

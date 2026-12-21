@@ -15,6 +15,12 @@
 #   - addressFamily
 # Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again):
 #   - managed-prefix-list-resize-with-entries: a resize and entry changes go in one request, which AWS rejects, forever (aws-controllers-k8s/community#3173)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateManagedPrefixList, not the generated update
+#   - hooks change the spec's comparison with AWS (the stability check covers it): delta_post_compare
+#   - hooks change what's read back from AWS: sdk_read_many_post_build_request, sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request
+#   - entries: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -71,7 +77,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
                 '$ARGS.named'
             check:
@@ -132,7 +138,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
                 '$ARGS.named'
             check:
@@ -179,7 +185,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
                 '$ARGS.named'
             check:
@@ -226,7 +232,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
                 '$ARGS.named'
             check:
@@ -461,6 +467,139 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: ManagedPrefixList
             name: ($name)
+    - name: update-2
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: managed-prefix-list-describe-entry-update-2.yaml
+    - name: check-update-2
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'ManagedPrefixList', $namespace, $name).status.id)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeManagedPrefixLists:
+                  addressFamily: IPv4
+                  maxEntries: 5
+                  name: (join('', ['ack-chainsaw-describe-', $suffix]))
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: Environment
+                      Value: Test
+                entries:
+                  - cidr: 10.0.0.0/24
+                    description: Internal network A, renamed
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: ManagedPrefixList
+            name: ($name)
+    - name: update-3
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: managed-prefix-list-describe-entry-update-3.yaml
+    - name: check-update-3
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'ManagedPrefixList', $namespace, $name).status.id)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeManagedPrefixLists:
+                  addressFamily: IPv4
+                  maxEntries: 5
+                  name: (join('', ['ack-chainsaw-describe-', $suffix]))
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: Environment
+                      Value: Development
+                entries:
+                  - cidr: 10.0.0.0/24
+                    description: Internal network A, renamed
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: ManagedPrefixList
+            name: ($name)
+    - name: update-4
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: managed-prefix-list-describe-entry-update-4.yaml
+    - name: check-update-4
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'ManagedPrefixList', $namespace, $name).status.id)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeManagedPrefixLists:
+                  addressFamily: IPv4
+                  maxEntries: 5
+                  name: (join('', ['ack-chainsaw-describe-', $suffix]))
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags: []
+                entries:
+                  - cidr: 10.0.0.0/24
+                    description: Internal network A, renamed
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: ManagedPrefixList
+            name: ($name)
     - name: check-stable
       use:
         template: ../_templates/assert-stable.yaml
@@ -680,7 +819,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeManagedPrefixLists "$(aws ec2 describe-managed-prefix-lists --prefix-list-ids $AWS_ID --query 'PrefixLists[0].{addressFamily: AddressFamily, maxEntries: MaxEntries, name: PrefixListName, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson entries "$(aws ec2 get-managed-prefix-list-entries --prefix-list-id $AWS_ID --query 'sort_by(Entries, &Cidr)[].{cidr: Cidr, description: Description}')" \
                 '$ARGS.named'
             check:

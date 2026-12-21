@@ -12,6 +12,13 @@
 #   - vpcID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - network-acl-with-entries: associations never match: the spec holds subnetRef, the read holds association IDs, so every reconcile updates (aws-controllers-k8s/community#3247)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateNetworkAcl, not the generated update
+#   - hooks change the spec's comparison with AWS (the stability check covers it): delta_pre_compare
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - hooks change the delete: sdk_delete_pre_build_request
+#   - associations: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
+#   - entries: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -59,7 +66,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -98,7 +105,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0]')" \
                 '$ARGS.named'
             check:
@@ -150,7 +157,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0]')" \
                 '$ARGS.named'
             check:
@@ -210,7 +217,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 --argjson resource "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0]')" \
                 '$ARGS.named'
             check:
@@ -405,7 +412,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                --argjson describeNetworkACLs "$(aws ec2 describe-network-acls --network-acl-ids $AWS_ID --query 'NetworkAcls[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
                 '$ARGS.named'
             check:
               ($error): null

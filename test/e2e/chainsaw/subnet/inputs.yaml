@@ -94,6 +94,17 @@ variants:
     enableResourceNameDNSAAAARecord: false
   # Then remove the IPv6 block, which the attributes above no longer need
   - ipv6CIDRBlock: null
+- name: dualstack-at-create
+  description: An IPv6 block and the IPv6 attributes at create
+  create:
+    cidrBlock: 10.0.2.0/24
+    ipv6CIDRBlock: $SUBNET_IPV6_CIDR
+    vpcRef:
+      from:
+        name: subnet-vpc
+    assignIPv6AddressOnCreation: true
+    enableDNS64: true
+    enableResourceNameDNSAAAARecord: true
 - name: minimal
   description: Only the required fields at create, then an attribute set by update
   create:
@@ -157,7 +168,8 @@ skip:
     outpostARN: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
     vpcID: "create-only: no EC2 call changes it after create, so it should be marked is_immutable"
   stability:
-    subnet: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"
+    subnet-dualstack-at-create: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"
     subnet-dualstack: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"
     subnet-minimal: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"
     subnet-with-route-table: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"
+    subnet: "unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityZone, availabilityZoneID and ipv6Native (aws-controllers-k8s/community#3117)"

@@ -12,6 +12,10 @@
 #   - options: never updated: the update syncs only tags (aws-controllers-k8s/community#3199)
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - transit-gateway-defaults: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: options (aws-controllers-k8s/community#3244)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateTransitGateway, not the generated update
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request
 # Notes:
 #   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
@@ -53,7 +57,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -100,7 +104,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -147,7 +151,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -229,7 +233,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -330,7 +334,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeTransitGateways "$(aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID --query 'TransitGateways[0].{description: Description, options: Options.{AmazonSideAsn: AmazonSideAsn, AutoAcceptSharedAttachments: AutoAcceptSharedAttachments, DefaultRouteTableAssociation: DefaultRouteTableAssociation, DefaultRouteTablePropagation: DefaultRouteTablePropagation, DnsSupport: DnsSupport, MulticastSupport: MulticastSupport, VpnEcmpSupport: VpnEcmpSupport}, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null

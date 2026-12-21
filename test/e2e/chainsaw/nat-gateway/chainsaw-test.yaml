@@ -3,11 +3,16 @@
 #
 # Create variants, each with its own test:
 #   - nat-gateway-public
+#   - nat-gateway-regional
 # Checked in AWS:
 #   - allocationRef
+#   - availabilityMode
 #   - connectivityType
 #   - subnetRef
 #   - tags
+#   - vpcRef
+# Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again):
+#   - nat-gateway-regional: needs a regional NAT gateway, which the test account isn't authorized for: CreateNatGateway fails with UnauthorizedOperation
 # Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again):
 #   - allocationID: create-only for the primary address: only secondary addresses can be added, so it should be marked is_immutable
 #   - availabilityMode: create-only: no EC2 call changes it after create, so it should be marked is_immutable
@@ -18,6 +23,10 @@
 # No stability check (drop them from inputs.yaml's skip.stability to check them again):
 #   - nat-gateway-public: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityMode and vpcID (aws-controllers-k8s/community#3244)
 #   - nat-gateway: unset fields AWS fills with a default are never late-initialized, so every reconcile updates: availabilityMode and vpcID (aws-controllers-k8s/community#3244)
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateNATGateway, not the generated update
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output, sdk_create_pre_build_request
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -86,7 +95,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -126,7 +135,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -166,7 +175,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null
@@ -246,7 +255,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson resource "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0]')" \
                 '$ARGS.named'
             check:
@@ -268,6 +277,136 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: NATGateway
             name: ($name)
+    - name: delete
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID
+            - name: notFoundCode
+              value: ""
+            - name: waitCommand
+              value: aws ec2 wait nat-gateway-deleted --nat-gateway-ids $AWS_ID
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: nat-gateway-regional
+spec:
+  description: 'NATGateway lifecycle, variant regional: A regional NAT gateway, given a VPC instead of a subnet. Skipped: needs a regional NAT gateway, which the test account isn''t authorized for: CreateNatGateway fails with UnauthorizedOperation'
+  skip: true
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: NATGateway
+    - name: name
+      value: nat-gateway-regional
+    - name: idPath
+      value: '{.status.natGatewayID}'
+  steps:
+    - name: create
+      try:
+        - description: Create the VPC nat-vpc it depends on
+          apply:
+            file: dependency-nat-vpc.yaml
+        - description: Create the Subnet nat-subnet it depends on
+          apply:
+            file: dependency-nat-subnet.yaml
+        - description: Create the InternetGateway nat-igw it depends on
+          apply:
+            file: dependency-nat-igw.yaml
+        - description: Create the ElasticIPAddress nat-eip it depends on
+          apply:
+            file: dependency-nat-eip.yaml
+        - description: Create the NATGateway
+          apply:
+            file: nat-gateway-regional.yaml
+    - name: wait-synced
+      use:
+        template: ../_templates/assert-synced.yaml
+    - name: check-created
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'NATGateway', $namespace, $name).status.natGatewayID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{availabilityMode: AvailabilityMode, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeNATGateways:
+                  availabilityMode: regional
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: initialtagkey
+                      Value: initialtagvalue
+                  vpcRef: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'nat-vpc').status.vpcID)
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: NATGateway
+            name: ($name)
+    - name: update-1
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: nat-gateway-regional-update-1.yaml
+    - name: check-update-1
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'NATGateway', $namespace, $name).status.natGatewayID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{availabilityMode: AvailabilityMode, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key), vpcRef: VpcId}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeNATGateways:
+                  availabilityMode: regional
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: updatedtagkey
+                      Value: updatedtagvalue
+                  vpcRef: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'nat-vpc').status.vpcID)
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: NATGateway
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
     - name: delete
       use:
         template: ../_templates/delete.yaml
@@ -364,7 +503,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeNATGateways "$(aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID --query 'NatGateways[0].{connectivityType: ConnectivityType, subnetRef: SubnetId, tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 '$ARGS.named'
             check:
               ($error): null

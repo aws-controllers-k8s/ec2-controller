@@ -2,22 +2,28 @@
 # Edit inputs.yaml and regenerate instead.
 #
 # Create variants, each with its own test:
+#   - dhcp-options-vpc-and-tags
 #   - dhcp-options-attached
 # Checked in AWS:
 #   - dhcpConfigurations
 #   - tags
 #   - vpcRefs
 # Skipped, so they don't run (drop them from inputs.yaml's skip.tests to run them again):
-#   - dhcp-options: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)
+#   - dhcp-options-vpc-and-tags: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)
 # Skipped from updates, so they're never changed (drop them from inputs.yaml's skip.updates to change them again):
 #   - dhcpConfigurations: create-only: no EC2 call changes it after create, so it should be marked is_immutable
+# Hand-written code the model doesn't describe (add variants that exercise it):
+#   - updates go through customUpdateDHCPOptions, not the generated update
+#   - hooks change what's read back from AWS: sdk_read_many_post_set_output
+#   - hooks change the create: sdk_create_post_build_request, sdk_create_post_set_output
+#   - hooks change the delete: sdk_delete_pre_build_request
+#   - vpc: custom_field: not in the API, so hand-written code sets it and reads it back; the inputs set it and change it
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
   name: dhcp-options
 spec:
-  description: 'DHCPOptions lifecycle: create, apply each update, check it has stopped changing, delete. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
-  skip: true
+  description: 'DHCPOptions lifecycle: create, apply each update, check it has stopped changing, delete.'
   bindings:
     - name: suffix
       value: (random('[a-z0-9]{8}'))
@@ -71,7 +77,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
                 '$ARGS.named'
             check:
@@ -98,7 +104,7 @@ spec:
             kind: DHCPOptions
             name: ($name)
     - name: update-1
-      description: Change tags, vpcRefs
+      description: Change vpcRefs
       use:
         template: ../_templates/apply-and-wait-reconciled.yaml
         with:
@@ -118,7 +124,56 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
+                --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeDHCPOptions:
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: initialtagkey
+                      Value: initialtagvalue
+                dhcpConfigurations:
+                  - key: domain-name
+                    values:
+                      - ack-example.com
+                  - key: domain-name-servers
+                    values:
+                      - 10.2.5.1
+                      - 10.2.5.2
+                vpcRefs: (sort([x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'dhcp-vpc').status.vpcID]))
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: DHCPOptions
+            name: ($name)
+    - name: update-2
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: dhcp-options-update-2.yaml
+    - name: check-update-2
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'DHCPOptions', $namespace, $name).status.dhcpOptionsID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
                 --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
                 '$ARGS.named'
@@ -146,15 +201,15 @@ spec:
             apiVersion: ec2.services.k8s.aws/v1alpha1
             kind: DHCPOptions
             name: ($name)
-    - name: update-2
-      description: Change tags, vpcRefs
+    - name: update-3
+      description: Change vpcRefs
       use:
         template: ../_templates/apply-and-wait-reconciled.yaml
         with:
           bindings:
             - name: file
-              value: dhcp-options-update-2.yaml
-    - name: check-update-2
+              value: dhcp-options-update-3.yaml
+    - name: check-update-3
       try:
         - description: Read back from AWS
           script:
@@ -167,7 +222,56 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
+                --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeDHCPOptions:
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: updatedtagkey
+                      Value: updatedtagvalue
+                dhcpConfigurations:
+                  - key: domain-name
+                    values:
+                      - ack-example.com
+                  - key: domain-name-servers
+                    values:
+                      - 10.2.5.1
+                      - 10.2.5.2
+                vpcRefs: []
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: DHCPOptions
+            name: ($name)
+    - name: update-4
+      description: Change tags
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: dhcp-options-update-4.yaml
+    - name: check-update-4
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'DHCPOptions', $namespace, $name).status.dhcpOptionsID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
                 --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
                 '$ARGS.named'
@@ -187,6 +291,176 @@ spec:
                     values:
                       - 10.2.5.1
                       - 10.2.5.2
+                vpcRefs: []
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: DHCPOptions
+            name: ($name)
+    - name: check-stable
+      use:
+        template: ../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidDhcpOptionID.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: dhcp-options-vpc-and-tags
+spec:
+  description: 'DHCPOptions lifecycle, variant vpc-and-tags: The VPC and the tags changed in one update. Skipped: changing the VPC and the tags in one update reverts the tags, in the CR and in AWS (aws-controllers-k8s/community#3167)'
+  skip: true
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: DHCPOptions
+    - name: name
+      value: dhcp-options-vpc-and-tags
+    - name: idPath
+      value: '{.status.dhcpOptionsID}'
+  steps:
+    - name: create
+      try:
+        - description: Create the VPC dhcp-vpc it depends on
+          apply:
+            file: dependency-dhcp-vpc.yaml
+        - description: Create the DHCPOptions
+          apply:
+            file: dhcp-options-vpc-and-tags.yaml
+    - name: wait-synced
+      use:
+        template: ../_templates/assert-synced.yaml
+    - name: check-created
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'DHCPOptions', $namespace, $name).status.dhcpOptionsID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeDHCPOptions:
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: initialtagkey
+                      Value: initialtagvalue
+                dhcpConfigurations:
+                  - key: domain-name
+                    values:
+                      - ack-example.com
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: DHCPOptions
+            name: ($name)
+    - name: update-1
+      description: Change tags, vpcRefs
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: dhcp-options-vpc-and-tags-update-1.yaml
+    - name: check-update-1
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'DHCPOptions', $namespace, $name).status.dhcpOptionsID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
+                --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeDHCPOptions:
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags:
+                    - Key: updatedtagkey
+                      Value: updatedtagvalue
+                dhcpConfigurations:
+                  - key: domain-name
+                    values:
+                      - ack-example.com
+                vpcRefs: (sort([x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'VPC', $namespace, 'dhcp-vpc').status.vpcID]))
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: DHCPOptions
+            name: ($name)
+    - name: update-2
+      description: Change tags, vpcRefs
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: dhcp-options-vpc-and-tags-update-2.yaml
+    - name: check-update-2
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'DHCPOptions', $namespace, $name).status.dhcpOptionsID)
+              - name: SUFFIX
+                value: ($suffix)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
+                --argjson vpcRefs "$(aws ec2 describe-vpcs --filters Name=dhcp-options-id,Values=$AWS_ID --query 'sort(Vpcs[].VpcId)')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeDHCPOptions:
+                  systemTags:
+                    - services.k8s.aws/controller-version
+                    - services.k8s.aws/namespace
+                  tags: []
+                dhcpConfigurations:
+                  - key: domain-name
+                    values:
+                      - ack-example.com
                 vpcRefs: []
       catch:
         - describe:
@@ -360,7 +634,7 @@ spec:
               export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
               # A call that fails prints its error, and leaves jq no JSON to read
               jq -n \
-                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
+                --argjson describeDHCPOptions "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'DhcpOptions[0].{tags: sort_by(Tags[?!starts_with(Key, `"services.k8s.aws/"`) && !starts_with(Key, `"aws:"`)], &Key), systemTags: sort(Tags[?starts_with(Key, `"services.k8s.aws/"`)].Key)}')" \
                 --argjson dhcpConfigurations "$(aws ec2 describe-dhcp-options --dhcp-options-ids $AWS_ID --query 'sort_by(DhcpOptions[0].DhcpConfigurations, &Key)[].{key: Key, values: sort(Values[].Value)}')" \
                 '$ARGS.named'
             check:
