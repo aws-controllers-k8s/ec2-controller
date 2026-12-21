@@ -1,0 +1,17 @@
+# Hand-written. Update 1: adds a tag. It reaches the instance, but not the volume or network
+# interface: their tags are only set at launch.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: create-only
+spec:
+  imageID: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).spec.imageID)
+  instanceType: t3.micro
+  subnetRef:
+    from:
+      name: launch-tags-subnet
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue
+    - key: addedtagkey
+      value: addedtagvalue

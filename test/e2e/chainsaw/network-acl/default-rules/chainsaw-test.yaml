@@ -1,0 +1,201 @@
+# Hand-written: ack-generate doesn't write or remove files in this directory.
+#
+# AWS gives every network ACL two deny-all entries, rule 32767 for ingress and
+# for egress, and they can't be changed or removed. The controller's
+# hand-written comparison (delta_pre_compare) and entry sync leave them out, so
+# that a spec may list them or not. The generated tests compare AWS's entries
+# to the spec's, so they can't express either case.
+#
+# Each test checks that:
+#   - AWS holds each default entry once, and the custom entry (check-aws)
+#   - the CR's spec has the entries the user wrote, no more, no less (check-spec)
+#   - the controller finds nothing to change (check-stable)
+#
+# Replaces, from tests/test_network_acl.py:
+#   - network-acl-default-rules-listed: test_default_rules_not_duplicated_on_create
+#   - network-acl-default-rules-unlisted: test_default_rules_not_added_to_spec
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: network-acl-default-rules-listed
+spec:
+  description: 'NetworkACL spec listing the default entries: AWS keeps one of each, and the spec keeps them.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: NetworkACL
+    - name: name
+      value: listed
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: default-rules-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the NetworkACL
+          apply:
+            file: listed.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds its two default entries, once each, and the custom one
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-network-acls --network-acl-ids "$AWS_ID" --output json \
+                --query 'NetworkAcls[0].{defaults: sort_by(Entries[?RuleNumber == `32767`].{Egress: Egress, RuleAction: RuleAction}, &to_string(Egress)), custom: Entries[?RuleNumber == `100`].{Egress: Egress, Protocol: Protocol, CidrBlock: CidrBlock, RuleAction: RuleAction}}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                defaults:
+                  - Egress: false
+                    RuleAction: deny
+                  - Egress: true
+                    RuleAction: deny
+                custom:
+                  - Egress: true
+                    Protocol: "6"
+                    CidrBlock: 10.0.0.0/16
+                    RuleAction: allow
+    - name: check-spec
+      try:
+        - description: The spec keeps the two default entries it lists
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                (length(entries[?to_string(ruleNumber) == '32767'])): 2
+                (length(entries)): 3
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-network-acls --network-acl-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidNetworkAclID.NotFound
+---
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: network-acl-default-rules-unlisted
+spec:
+  description: 'NetworkACL spec without the default entries: AWS adds them, and they are not added to the spec.'
+  bindings:
+    - name: suffix
+      value: (random('[a-z0-9]{8}'))
+    - name: apiVersion
+      value: ec2.services.k8s.aws/v1alpha1
+    - name: kind
+      value: NetworkACL
+    - name: name
+      value: unlisted
+    - name: idPath
+      value: '{.status.id}'
+  steps:
+    - name: dependencies
+      try:
+        - description: Create the VPC
+          apply:
+            file: vpc.yaml
+        - description: Wait for the VPC to be Synced
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: VPC
+              metadata:
+                name: default-rules-vpc
+              status:
+                (conditions[?type == 'ACK.ResourceSynced']):
+                  - status: "True"
+    - name: create
+      try:
+        - description: Create the NetworkACL
+          apply:
+            file: unlisted.yaml
+    - name: wait-synced
+      use:
+        template: ../../_templates/assert-synced.yaml
+    - name: check-aws
+      try:
+        - description: AWS holds its two default entries, once each, and the custom one
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, $apiVersion, $kind, $namespace, $name).status.id)
+            content: |-
+              aws ec2 describe-network-acls --network-acl-ids "$AWS_ID" --output json \
+                --query 'NetworkAcls[0].{defaults: sort_by(Entries[?RuleNumber == `32767`].{Egress: Egress, RuleAction: RuleAction}, &to_string(Egress)), custom: Entries[?RuleNumber == `100`].{Egress: Egress, Protocol: Protocol, CidrBlock: CidrBlock, RuleAction: RuleAction}}'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                defaults:
+                  - Egress: false
+                    RuleAction: deny
+                  - Egress: true
+                    RuleAction: deny
+                custom:
+                  - Egress: true
+                    Protocol: "6"
+                    CidrBlock: 10.0.0.0/16
+                    RuleAction: allow
+    - name: check-spec
+      try:
+        - description: The spec has no default entries added
+          assert:
+            resource:
+              apiVersion: ($apiVersion)
+              kind: ($kind)
+              metadata:
+                name: ($name)
+              spec:
+                (length(entries[?to_string(ruleNumber) == '32767'])): 0
+                (length(entries)): 1
+    - name: check-stable
+      use:
+        template: ../../_templates/assert-stable.yaml
+        with:
+          bindings:
+            - name: controller
+              value: ack-ec2-controller
+    - name: delete
+      use:
+        template: ../../_templates/delete.yaml
+        with:
+          bindings:
+            - name: describeCommand
+              value: aws ec2 describe-network-acls --network-acl-ids $AWS_ID
+            - name: notFoundCode
+              value: InvalidNetworkAclID.NotFound

@@ -1,0 +1,15 @@
+# Hand-written. Launched with a network interface made before it, so the launch creates
+# none, and mustn't ask to tag one.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: Instance
+metadata:
+  name: existing-eni
+spec:
+  imageID: ($amiID)
+  instanceType: t3.micro
+  networkInterfaces:
+    - deviceIndex: 0
+      networkInterfaceID: ($eniID)
+  tags:
+    - key: launchtagkey
+      value: launchtagvalue

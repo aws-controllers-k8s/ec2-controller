@@ -1,0 +1,86 @@
+# Hand-written. Makes what a launch-tags test's instance launches with: a
+# network interface, a launch template, or both, and deletes them when the
+# test ends. Each is tagged with the test's namespace. The launch template is
+# named ack-chainsaw-<suffix>, so the instance's manifest can name it.
+#
+# Bindings: suffix, plus
+# - networkInterface: yes to make a network interface in launch-tags-subnet,
+#   described as "Made by a hand-written ACK Chainsaw test"
+# - launchTemplate: '' for none, plain (AMI and instance type), or
+#   with-network-interface (also attaches the network interface)
+#
+# The cleanup retries deleting the network interface while a terminating
+# instance still holds it.
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: launch-tags-prepare
+spec:
+  bindings:
+    - name: networkInterface
+      value: 'no'
+    - name: launchTemplate
+      value: ''
+  try:
+    - description: Make the network interface and launch template the launch uses
+      script:
+        env:
+          - name: SUFFIX
+            value: ($suffix)
+          - name: NETWORK_INTERFACE
+            value: ($networkInterface)
+          - name: LAUNCH_TEMPLATE
+            value: ($launchTemplate)
+          - name: SUBNET_ID
+            value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'Subnet', $namespace, 'launch-tags-subnet').status.subnetID)
+        content: |
+          set -eu
+          export AWS_DEFAULT_OUTPUT=text AWS_RETRY_MODE=adaptive
+          tag="Key=services.k8s.aws/namespace,Value=$NAMESPACE"
+          eni=
+          if [ "$NETWORK_INTERFACE" = yes ]; then
+            eni=$(aws ec2 create-network-interface --subnet-id "$SUBNET_ID" \
+              --description "Made by a hand-written ACK Chainsaw test" \
+              --tag-specifications "ResourceType=network-interface,Tags=[{$tag}]" \
+              --query NetworkInterface.NetworkInterfaceId)
+          fi
+          if [ -n "$LAUNCH_TEMPLATE" ]; then
+            ami=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+              --query Parameter.Value)
+            data=$(jq -nc --arg ami "$ami" --arg eni "$eni" --arg shape "$LAUNCH_TEMPLATE" \
+              '{ImageId: $ami, InstanceType: "t3.micro"}
+               + if $shape == "with-network-interface" then {NetworkInterfaces: [{DeviceIndex: 0, NetworkInterfaceId: $eni}]} else {} end')
+            aws ec2 create-launch-template --launch-template-name "ack-chainsaw-$SUFFIX" \
+              --launch-template-data "$data" \
+              --tag-specifications "ResourceType=launch-template,Tags=[{$tag}]" >/dev/null
+          fi
+  cleanup:
+    - description: Delete the network interface and launch template
+      script:
+        content: |
+          set -u
+          export AWS_DEFAULT_OUTPUT=text AWS_RETRY_MODE=adaptive
+          status=0
+          for lt in $(aws ec2 describe-launch-templates \
+            --filters "Name=tag:services.k8s.aws/namespace,Values=$NAMESPACE" \
+            --query 'LaunchTemplates[].LaunchTemplateId'); do
+            aws ec2 delete-launch-template --launch-template-id "$lt" >/dev/null || status=1
+          done
+          for eni in $(aws ec2 describe-network-interfaces \
+            --filters "Name=tag:services.k8s.aws/namespace,Values=$NAMESPACE" \
+              "Name=description,Values=Made by a hand-written ACK Chainsaw test" \
+            --query 'NetworkInterfaces[].NetworkInterfaceId'); do
+            deleted=
+            for i in $(seq 1 30); do
+              if out=$(aws ec2 delete-network-interface --network-interface-id "$eni" 2>&1); then
+                deleted=1; break
+              fi
+              case "$out" in
+                *InUse*|*"in use"*|*DependencyViolation*) sleep 10 ;;
+                *NotFound*) deleted=1; break ;;
+                *) break ;;
+              esac
+            done
+            [ -n "$deleted" ] || { echo "$eni: $out" >&2; status=1; }
+          done
+          exit $status

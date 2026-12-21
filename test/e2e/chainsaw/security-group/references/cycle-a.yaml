@@ -1,0 +1,30 @@
+# Hand-written. One of three SecurityGroups whose rules reference each other
+# in a cycle: a to b, b to c, c to a. This one references cycle-b.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: cycle-a
+spec:
+  name: (join('', ['ack-chainsaw-a-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: references-vpc
+  ingressRules:
+    - fromPort: 443
+      toPort: 443
+      ipProtocol: tcp
+      userIDGroupPairs:
+        - description: cycle-a to cycle-b
+          groupRef:
+            from:
+              name: cycle-b
+  egressRules:
+    - fromPort: 443
+      toPort: 443
+      ipProtocol: tcp
+      userIDGroupPairs:
+        - description: cycle-a to cycle-b
+          groupRef:
+            from:
+              name: cycle-b

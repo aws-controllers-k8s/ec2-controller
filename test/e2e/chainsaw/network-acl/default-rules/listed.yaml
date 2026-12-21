@@ -1,0 +1,29 @@
+# Hand-written. Lists AWS's two default deny-all entries (rule 32767, ingress
+# and egress), which every network ACL has, next to a custom entry.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: NetworkACL
+metadata:
+  name: listed
+spec:
+  vpcRef:
+    from:
+      name: default-rules-vpc
+  entries:
+    - cidrBlock: 0.0.0.0/0
+      egress: true
+      protocol: "-1"
+      ruleAction: deny
+      ruleNumber: 32767
+    - cidrBlock: 0.0.0.0/0
+      egress: false
+      protocol: "-1"
+      ruleAction: deny
+      ruleNumber: 32767
+    - cidrBlock: 10.0.0.0/16
+      egress: true
+      portRange:
+        from: 443
+        to: 443
+      protocol: "6"
+      ruleAction: allow
+      ruleNumber: 100

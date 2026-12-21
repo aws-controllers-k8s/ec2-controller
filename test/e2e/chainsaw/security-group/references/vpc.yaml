@@ -1,0 +1,8 @@
+# Hand-written. The VPC the references tests create their SecurityGroups in.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: VPC
+metadata:
+  name: references-vpc
+spec:
+  cidrBlocks:
+    - 10.0.0.0/16
