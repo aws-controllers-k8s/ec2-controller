@@ -177,7 +177,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidTransitGatewayID.NotFound
             - name: deletedQuery
               value: TransitGateways[0].State == 'deleted'
 ---
@@ -245,7 +245,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidTransitGatewayID.NotFound
             - name: deletedQuery
               value: TransitGateways[0].State == 'deleted'
 ---
@@ -380,6 +380,6 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-transit-gateways --transit-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidTransitGatewayID.NotFound
             - name: deletedQuery
               value: TransitGateways[0].State == 'deleted'

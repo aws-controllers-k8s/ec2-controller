@@ -225,7 +225,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidCapacityReservationId.NotFound
             - name: deletedQuery
               value: CapacityReservations[0].State == 'cancelled'
 ---
@@ -381,6 +381,6 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-capacity-reservations --capacity-reservation-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidCapacityReservationId.NotFound
             - name: deletedQuery
               value: CapacityReservations[0].State == 'cancelled'

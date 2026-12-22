@@ -188,7 +188,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: NatGatewayNotFound
             - name: waitCommand
               value: aws ec2 wait nat-gateway-deleted --nat-gateway-ids $AWS_ID
 ---
@@ -273,7 +273,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: NatGatewayNotFound
             - name: waitCommand
               value: aws ec2 wait nat-gateway-deleted --nat-gateway-ids $AWS_ID
 ---
@@ -406,6 +406,6 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-nat-gateways --nat-gateway-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: NatGatewayNotFound
             - name: waitCommand
               value: aws ec2 wait nat-gateway-deleted --nat-gateway-ids $AWS_ID
