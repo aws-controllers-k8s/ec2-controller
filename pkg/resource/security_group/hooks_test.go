@@ -1473,6 +1473,12 @@ func groupGrant(port int64, groupID, userID *string) *svcapitypes.IPPermission {
 	}
 }
 
+func describedGroupGrant(port int64, groupID, userID, desc string) *svcapitypes.IPPermission {
+	g := groupGrant(port, aws.String(groupID), aws.String(userID))
+	g.UserIDGroupPairs[0].Description = aws.String(desc)
+	return g
+}
+
 // idsFor gives every grant a rule ID named after its position.
 func idsFor(grants ...*svcapitypes.IPPermission) map[string]string {
 	ids := map[string]string{}
@@ -1518,14 +1524,40 @@ func TestPlanRuleSync(t *testing.T) {
 			modify: []modify{{"sgr-b", "192.168.0.0/16"}, {"sgr-a", "10.0.0.0/8"}},
 		},
 		{
-			name:  "description cleared: revoke and authorize",
+			name:  "description cleared: modify in place",
 			toAdd: []*svcapitypes.IPPermission{a}, toDelete: []*svcapitypes.IPPermission{aDesc}, ids: idsFor(aDesc),
-			revoke: []*svcapitypes.IPPermission{aDesc}, authorize: []*svcapitypes.IPPermission{a},
+			modify: []modify{{"sgr-a", "10.0.0.0/8"}},
+		},
+		{
+			name:  "descriptions cleared on two sources of one port: each modifies its own rule",
+			toAdd: []*svcapitypes.IPPermission{b, a}, toDelete: []*svcapitypes.IPPermission{aDesc, bDesc}, ids: idsFor(aDesc, bDesc),
+			modify: []modify{{"sgr-b", "192.168.0.0/16"}, {"sgr-a", "10.0.0.0/8"}},
+		},
+		{
+			name:      "cleared description on a cross-account group: revoke and authorize",
+			toAdd:     []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), aws.String(testPeerAcctID))},
+			toDelete:  []*svcapitypes.IPPermission{describedGroupGrant(22, testOtherID, testPeerAcctID, "peer")},
+			ids:       idsFor(describedGroupGrant(22, testOtherID, testPeerAcctID, "peer")),
+			revoke:    []*svcapitypes.IPPermission{describedGroupGrant(22, testOtherID, testPeerAcctID, "peer")},
+			authorize: []*svcapitypes.IPPermission{groupGrant(22, aws.String(testOtherID), aws.String(testPeerAcctID))},
+		},
+		{
+			name:      "cleared description on an all-traffic rule: revoke and authorize",
+			toAdd:     []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8")}}}},
+			toDelete:  []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8"), Description: aws.String("all")}}}},
+			ids:       idsFor(&svcapitypes.IPPermission{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8"), Description: aws.String("all")}}}),
+			revoke:    []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8"), Description: aws.String("all")}}}},
+			authorize: []*svcapitypes.IPPermission{{IPProtocol: aws.String("-1"), IPRanges: []*svcapitypes.IPRange{{CIDRIP: aws.String("10.0.0.0/8")}}}},
 		},
 		{
 			name:  "cleared description beside a CIDR change never swaps sources",
 			toAdd: []*svcapitypes.IPPermission{a, cDesc}, toDelete: []*svcapitypes.IPPermission{aDesc, b}, ids: idsFor(aDesc, b),
-			revoke: []*svcapitypes.IPPermission{aDesc}, modify: []modify{{"sgr-b", "10.1.0.0/16"}}, authorize: []*svcapitypes.IPPermission{a},
+			modify: []modify{{"sgr-a", "10.0.0.0/8"}, {"sgr-b", "10.1.0.0/16"}},
+		},
+		{
+			name:  "cleared description beside a rejected-new-rule authorize: only the new rule is authorized",
+			toAdd: []*svcapitypes.IPPermission{a, groupGrant(8080, aws.String("sg-0badbadbad0000000"), nil)}, toDelete: []*svcapitypes.IPPermission{aDesc}, ids: idsFor(aDesc),
+			modify: []modify{{"sgr-a", "10.0.0.0/8"}}, authorize: []*svcapitypes.IPPermission{groupGrant(8080, aws.String("sg-0badbadbad0000000"), nil)},
 		},
 		{
 			name:  "port change: revoke and authorize",

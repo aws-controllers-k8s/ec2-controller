@@ -605,10 +605,10 @@ func (rm *resourceManager) syncSGRules(
 	// protocol, port range and source type, and found by rule ID) is never open in
 	// its old and new form at once and never missing: if AWS rejects the modify it
 	// keeps its old form, and a rejected authorize afterwards leaves its new form.
+	// A description that is added, changed or cleared is such a change.
 	// Every other change is still revoked before it is authorized, so a rejected
-	// authorize leaves it revoked: a cleared description, a changed protocol, port
-	// range or source type, a cross-account group, a protocol without ports, or a
-	// rule with no rule ID.
+	// authorize leaves it revoked: a changed protocol, port range or source type,
+	// a cross-account group, a protocol without ports, or a rule with no rule ID.
 	if err = rm.deleteSecurityGroupRules(ctx, latest, ingress.revoke, egress.revoke); err != nil {
 		return err
 	}
@@ -666,8 +666,7 @@ func planRuleSync(
 		plan.modify = append(plan.modify, ruleModify{ruleID: deleteIDs[i], to: toAdd[j]})
 	}
 	canPair := func(i, j int) bool {
-		return !deleteUsed[i] && !addUsed[j] && deleteIDs[i] != "" && modifiableGrant(toAdd[j], ownerAccountID) &&
-			!(grantDescription(toDelete[i]) != nil && grantDescription(toAdd[j]) == nil)
+		return !deleteUsed[i] && !addUsed[j] && deleteIDs[i] != "" && modifiableGrant(toAdd[j], ownerAccountID)
 	}
 
 	// Pass 1: same source, only the description differs.
