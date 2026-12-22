@@ -189,7 +189,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-transit-gateway-vpc-attachments --transit-gateway-attachment-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidTransitGatewayAttachmentID.NotFound
             - name: deletedQuery
               value: TransitGatewayVpcAttachments[0].State == 'deleted'
 ---
@@ -333,6 +333,6 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-transit-gateway-vpc-attachments --transit-gateway-attachment-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidTransitGatewayAttachmentID.NotFound
             - name: deletedQuery
               value: TransitGatewayVpcAttachments[0].State == 'deleted'
