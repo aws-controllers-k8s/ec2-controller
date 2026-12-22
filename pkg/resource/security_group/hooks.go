@@ -923,18 +923,21 @@ func (rm *resourceManager) modifySecurityGroupRules(
 
 // newSecurityGroupRuleRequest builds the whole rule Modify replaces a rule
 // with from a grant planRuleSync accepted; a self-reference gets selfID.
+// Unlike Authorize, Modify rejects a CIDR with host bits set
+// (InvalidParameterValue: "CIDR block ... is not in canonical form"), so the
+// CIDR and protocol are sent in the canonical form AWS stores them in.
 func newSecurityGroupRuleRequest(grant *svcapitypes.IPPermission, selfID *string) *svcsdktypes.SecurityGroupRuleRequest {
 	req := &svcsdktypes.SecurityGroupRuleRequest{
-		IpProtocol:  grant.IPProtocol,
+		IpProtocol:  canonicalizeProtocol(grant.IPProtocol),
 		FromPort:    int64To32(grant.FromPort),
 		ToPort:      int64To32(grant.ToPort),
 		Description: grantDescription(grant),
 	}
 	switch {
 	case len(grant.IPRanges) == 1:
-		req.CidrIpv4 = grant.IPRanges[0].CIDRIP
+		req.CidrIpv4 = canonicalizeCIDR(grant.IPRanges[0].CIDRIP)
 	case len(grant.IPv6Ranges) == 1:
-		req.CidrIpv6 = grant.IPv6Ranges[0].CIDRIPv6
+		req.CidrIpv6 = canonicalizeCIDR(grant.IPv6Ranges[0].CIDRIPv6)
 	case len(grant.PrefixListIDs) == 1:
 		req.PrefixListId = grant.PrefixListIDs[0].PrefixListID
 	case len(grant.UserIDGroupPairs) == 1:

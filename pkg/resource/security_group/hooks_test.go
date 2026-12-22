@@ -1673,4 +1673,15 @@ func TestNewSecurityGroupRuleRequest(t *testing.T) {
 	assert.Equal(t, "10.0.0.0/8", *req.CidrIpv4)
 	assert.Equal(t, "d", *req.Description)
 	assert.Nil(t, req.ReferencedGroupId)
+
+	// Modify rejects a CIDR with host bits set, so the request carries the
+	// canonical CIDR and protocol name.
+	req = newSecurityGroupRuleRequest(cidrGrant("6", 8006, "192.168.5.9/24", nil), aws.String(testSelfID))
+	assert.Equal(t, "192.168.5.0/24", *req.CidrIpv4)
+	assert.Equal(t, "tcp", *req.IpProtocol)
+	req = newSecurityGroupRuleRequest(&svcapitypes.IPPermission{
+		IPProtocol: aws.String("tcp"), FromPort: aws.Int64(443), ToPort: aws.Int64(443),
+		IPv6Ranges: []*svcapitypes.IPv6Range{{CIDRIPv6: aws.String("2001:db8::1/32")}},
+	}, aws.String(testSelfID))
+	assert.Equal(t, "2001:db8::/32", *req.CidrIpv6)
 }
