@@ -231,6 +231,9 @@ func (rm *resourceManager) syncCIDRBlocks(
 
 		input := &svcsdk.DisassociateVpcCidrBlockInput{}
 		for _, cidrAssociation := range latestCIDRStates {
+			if !isCIDRBlockInUse(cidrAssociation) {
+				continue
+			}
 			if *cidr == *cidrAssociation.CIDRBlock {
 				input.AssociationId = cidrAssociation.AssociationID
 				_, err = rm.sdkapi.DisassociateVpcCidrBlock(ctx, input)
@@ -287,6 +290,22 @@ func (rm *resourceManager) syncCIDRBlocks(
 	return nil
 }
 
+// isCIDRBlockInUse returns false for the associations AWS keeps listing after
+// the block was removed from the VPC or could not be added to it.
+func isCIDRBlockInUse(assoc *svcapitypes.VPCCIDRBlockAssociation) bool {
+	if assoc.CIDRBlockState == nil || assoc.CIDRBlockState.State == nil {
+		return true
+	}
+	switch svcapitypes.VPCCIDRBlockStateCode(*assoc.CIDRBlockState.State) {
+	case svcapitypes.VPCCIDRBlockStateCode_disassociating,
+		svcapitypes.VPCCIDRBlockStateCode_disassociated,
+		svcapitypes.VPCCIDRBlockStateCode_failing,
+		svcapitypes.VPCCIDRBlockStateCode_failed:
+		return false
+	}
+	return true
+}
+
 // setSpecCIDRs sets Spec.CIDRBlocks using the CIDRs in
 // Status.CIDRBlockAssociationSet, which is set via sdkCreate/sdkFind
 func (rm *resourceManager) setSpecCIDRs(
@@ -295,7 +314,9 @@ func (rm *resourceManager) setSpecCIDRs(
 	ko.Spec.CIDRBlocks = nil
 	if ko.Status.CIDRBlockAssociationSet != nil {
 		for _, cidrAssoc := range ko.Status.CIDRBlockAssociationSet {
-			ko.Spec.CIDRBlocks = append(ko.Spec.CIDRBlocks, cidrAssoc.CIDRBlock)
+			if isCIDRBlockInUse(cidrAssoc) {
+				ko.Spec.CIDRBlocks = append(ko.Spec.CIDRBlocks, cidrAssoc.CIDRBlock)
+			}
 		}
 	}
 }
