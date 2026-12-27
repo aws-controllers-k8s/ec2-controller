@@ -68,6 +68,9 @@ spec:
                     type: string
                   multicastSupport:
                     type: string
+                    x-kubernetes-validations:
+                    - message: Value is immutable once set
+                      rule: self == oldSelf
                   transitGatewayCIDRBlocks:
                     items:
                       type: string

@@ -1150,6 +1150,8 @@ resources:
       custom_method_name: customUpdateSubnet
   TransitGateway:
     fields:
+      Options.MulticastSupport:
+        is_immutable: true
       Tags:
         from:
           operation: CreateTags
