@@ -15,11 +15,15 @@ package transit_gateway
 
 import (
 	"context"
+	"fmt"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/samber/lo"
 
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
 )
@@ -66,7 +70,112 @@ func (rm *resourceManager) customUpdateTransitGateway(
 		}
 	}
 
+	if input := newModifyTransitGatewayInput(desired, latest, delta); input != nil {
+		// AWS rejects a change while the last one is still being applied.
+		if latest.ko.Status.State == nil ||
+			*latest.ko.Status.State != string(svcsdktypes.TransitGatewayStateAvailable) {
+			return latest, requeueWaitUntilCanModify(latest)
+		}
+		var resp *svcsdk.ModifyTransitGatewayOutput
+		resp, err = rm.sdkapi.ModifyTransitGateway(ctx, input)
+		rm.metrics.RecordAPICall("UPDATE", "ModifyTransitGateway", err)
+		if err != nil {
+			return nil, err
+		}
+		// The gateway can be modifying while AWS applies the change. If so,
+		// requeue to read back the result once it's available.
+		if resp.TransitGateway != nil {
+			updated.ko.Status.State = aws.String(string(resp.TransitGateway.State))
+		}
+		if resp.TransitGateway == nil ||
+			resp.TransitGateway.State != svcsdktypes.TransitGatewayStateAvailable {
+			return updated, ackrequeue.NeededAfter(
+				fmt.Errorf("transit gateway is being modified"),
+				ackrequeue.DefaultRequeueAfterDuration,
+			)
+		}
+	}
+
 	return updated, nil
+}
+
+// newModifyTransitGatewayInput returns the ModifyTransitGateway request for
+// the description and options that differ, or nil if there are none. A field
+// the spec doesn't set is left as it is in AWS. multicastSupport is immutable,
+// as ModifyTransitGateway can't change it.
+func newModifyTransitGatewayInput(
+	desired *resource,
+	latest *resource,
+	delta *ackcompare.Delta,
+) *svcsdk.ModifyTransitGatewayInput {
+	input := &svcsdk.ModifyTransitGatewayInput{
+		TransitGatewayId: latest.ko.Status.TransitGatewayID,
+	}
+	changed := false
+	if delta.DifferentAt("Spec.Description") && desired.ko.Spec.Description != nil {
+		input.Description = desired.ko.Spec.Description
+		changed = true
+	}
+
+	d := desired.ko.Spec.Options
+	if d != nil && delta.DifferentAt("Spec.Options") {
+		opts := &svcsdktypes.ModifyTransitGatewayOptions{}
+		if d.AmazonSideASN != nil && delta.DifferentAt("Spec.Options.AmazonSideASN") {
+			opts.AmazonSideAsn = d.AmazonSideASN
+			changed = true
+		}
+		if d.AutoAcceptSharedAttachments != nil && delta.DifferentAt("Spec.Options.AutoAcceptSharedAttachments") {
+			opts.AutoAcceptSharedAttachments = svcsdktypes.AutoAcceptSharedAttachmentsValue(*d.AutoAcceptSharedAttachments)
+			changed = true
+		}
+		if d.DefaultRouteTableAssociation != nil && delta.DifferentAt("Spec.Options.DefaultRouteTableAssociation") {
+			opts.DefaultRouteTableAssociation = svcsdktypes.DefaultRouteTableAssociationValue(*d.DefaultRouteTableAssociation)
+			changed = true
+		}
+		if d.DefaultRouteTablePropagation != nil && delta.DifferentAt("Spec.Options.DefaultRouteTablePropagation") {
+			opts.DefaultRouteTablePropagation = svcsdktypes.DefaultRouteTablePropagationValue(*d.DefaultRouteTablePropagation)
+			changed = true
+		}
+		if d.DNSSupport != nil && delta.DifferentAt("Spec.Options.DNSSupport") {
+			opts.DnsSupport = svcsdktypes.DnsSupportValue(*d.DNSSupport)
+			changed = true
+		}
+		if d.VPNECMPSupport != nil && delta.DifferentAt("Spec.Options.VPNECMPSupport") {
+			opts.VpnEcmpSupport = svcsdktypes.VpnEcmpSupportValue(*d.VPNECMPSupport)
+			changed = true
+		}
+		// latest has options here, as the delta has no path below
+		// Spec.Options when one side has none.
+		if d.TransitGatewayCIDRBlocks != nil && delta.DifferentAt("Spec.Options.TransitGatewayCIDRBlocks") {
+			toAdd, toRemove := lo.Difference(
+				aws.ToStringSlice(d.TransitGatewayCIDRBlocks),
+				aws.ToStringSlice(latest.ko.Spec.Options.TransitGatewayCIDRBlocks),
+			)
+			if len(toAdd) > 0 || len(toRemove) > 0 {
+				opts.AddTransitGatewayCidrBlocks = toAdd
+				opts.RemoveTransitGatewayCidrBlocks = toRemove
+				changed = true
+			}
+		}
+		input.Options = opts
+	}
+
+	if !changed {
+		return nil
+	}
+	return input
+}
+
+// requeueWaitUntilCanModify returns a requeue that waits for the transit
+// gateway to be available before it is modified.
+func requeueWaitUntilCanModify(r *resource) *ackrequeue.RequeueNeededAfter {
+	return ackrequeue.NeededAfter(
+		fmt.Errorf(
+			"transit gateway is in state %q, it can't be modified until it is %q",
+			aws.ToString(r.ko.Status.State), svcsdktypes.TransitGatewayStateAvailable,
+		),
+		ackrequeue.DefaultRequeueAfterDuration,
+	)
 }
 
 // updateTagSpecificationsInCreateRequest adds
