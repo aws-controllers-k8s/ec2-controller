@@ -369,6 +369,10 @@ operations:
     custom_check_required_fields_missing_method: checkForMissingRequiredFields
 resources:
   CapacityReservation:
+    exceptions:
+      errors:
+        404:
+          code: InvalidCapacityReservationId.NotFound
     fields:
       Tags:
         from:
@@ -400,6 +404,9 @@ resources:
         template_path: hooks/capacity_reservation/sdk_read_many_post_set_output.go.tpl
   DhcpOptions:
     exceptions:
+      errors:
+        404:
+          code: InvalidDhcpOptionID.NotFound
       terminal_codes:
       - InvalidParameterValue
     fields:
@@ -490,6 +497,9 @@ resources:
       custom_method_name: customUpdateInstance
   ElasticIPAddress:
     exceptions:
+      errors:
+        404:
+          code: InvalidAllocationID.NotFound
       terminal_codes:
       - InvalidParameterCombination
       - InvalidParameterValue
@@ -615,6 +625,10 @@ resources:
     update_operation:
       custom_method_name: customUpdateEgressOnlyInternetGateway
   InternetGateway:
+    exceptions:
+      errors:
+        404:
+          code: InvalidInternetGatewayID.NotFound
     fields:
       Tags:
         from:
@@ -723,6 +737,9 @@ resources:
         go_tag: json:"type,omitempty"
   NatGateway:
     exceptions:
+      errors:
+        404:
+          code: NatGatewayNotFound
       terminal_codes:
       - InvalidSubnet
       - InvalidElasticIpID.Malformed
@@ -776,6 +793,9 @@ resources:
       custom_method_name: customUpdateNATGateway
   ManagedPrefixList:
     exceptions:
+      errors:
+        404:
+          code: InvalidPrefixListID.NotFound
       terminal_codes:
       - InvalidParameterValue
       - PrefixListMaxEntriesExceeded
@@ -859,6 +879,10 @@ resources:
     update_operation:
       custom_method_name: customUpdateManagedPrefixList
   RouteTable:
+    exceptions:
+      errors:
+        404:
+          code: InvalidRouteTableID.NotFound
     fields:
       # RouteStatuses as Route to ensure
       # fields set server-side (active, origin)
@@ -1016,6 +1040,10 @@ resources:
     update_operation:
       custom_method_name: customUpdateSecurityGroup
   NetworkAcl:
+    exceptions:
+      errors:
+        404:
+          code: InvalidNetworkAclID.NotFound
     fields:
       # support EC2-VPC only
       Id:
@@ -1126,6 +1154,9 @@ resources:
           resource: VPC
           path: Status.VPCID
     exceptions:
+      errors:
+        404:
+          code: InvalidSubnetID.NotFound
       terminal_codes:
         - InvalidParameterValue
         - InvalidCustomerOwnedIpv4PoolID.Malformed
@@ -1141,6 +1172,10 @@ resources:
     update_operation:
       custom_method_name: customUpdateSubnet
   TransitGateway:
+    exceptions:
+      errors:
+        404:
+          code: InvalidTransitGatewayID.NotFound
     fields:
       Tags:
         from:
@@ -1162,6 +1197,10 @@ resources:
     update_operation:
       custom_method_name: customUpdateTransitGateway
   TransitGatewayVpcAttachment:
+    exceptions:
+      errors:
+        404:
+          code: InvalidTransitGatewayAttachmentID.NotFound
     renames:
       operations:
         CreateTransitGatewayVpcAttachment:
@@ -1398,6 +1437,10 @@ resources:
       sdk_read_many_post_build_request:
         template_path: hooks/vpc_endpoint_service_configuration/sdk_read_many_post_build_request.go.tpl
   VpcPeeringConnection:
+    exceptions:
+      errors:
+        404:
+          code: InvalidVpcPeeringConnectionID.NotFound
     fields:
       VpcId:
         references:

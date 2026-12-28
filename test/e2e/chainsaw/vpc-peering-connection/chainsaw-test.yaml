@@ -193,7 +193,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidVpcPeeringConnectionID.NotFound
             - name: waitCommand
               value: aws ec2 wait vpc-peering-connection-deleted --vpc-peering-connection-ids $AWS_ID
 ---
@@ -301,7 +301,7 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidVpcPeeringConnectionID.NotFound
             - name: waitCommand
               value: aws ec2 wait vpc-peering-connection-deleted --vpc-peering-connection-ids $AWS_ID
 ---
@@ -442,6 +442,6 @@ spec:
             - name: describeCommand
               value: aws ec2 describe-vpc-peering-connections --vpc-peering-connection-ids $AWS_ID
             - name: notFoundCode
-              value: ""
+              value: InvalidVpcPeeringConnectionID.NotFound
             - name: waitCommand
               value: aws ec2 wait vpc-peering-connection-deleted --vpc-peering-connection-ids $AWS_ID
