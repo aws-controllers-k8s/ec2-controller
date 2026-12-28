@@ -54,7 +54,6 @@
 #   - elasticInferenceAccelerators: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - enclaveOptions: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - hibernationOptions: create-only: no EC2 call changes it after create, so it should be marked is_immutable
-#   - iamInstanceProfile: no call replaces the profile association: a change is a silent no-op (aws-controllers-k8s/community#3205)
 #   - imageID: create-only: no EC2 call changes it after create, so it should be marked is_immutable
 #   - instanceInitiatedShutdownBehavior: never read back from AWS, so a change leaves the CR and AWS out of step (aws-controllers-k8s/community#3163)
 #   - instanceMarketOptions: create-only: no EC2 call changes it after create, so it should be marked is_immutable
@@ -2397,6 +2396,76 @@ spec:
                   subnetRef: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'Subnet', $namespace, 'instance-subnet').status.subnetID)
                 iamInstanceProfile:
                   name: (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PROFILE_A]))
+                instanceInitiatedShutdownBehavior: stop
+                resource:
+                  (sort(SecurityGroups[].GroupId)):
+                    - (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SG_A_ID]))
+      catch:
+        - describe:
+            apiVersion: ec2.services.k8s.aws/v1alpha1
+            kind: Instance
+            name: ($name)
+    - name: update-1
+      description: Change iamInstanceProfile
+      use:
+        template: ../_templates/apply-and-wait-reconciled.yaml
+        with:
+          bindings:
+            - name: file
+              value: instance-iam-instance-profile-update-1.yaml
+    - name: check-update-1
+      try:
+        - description: Read back from AWS
+          script:
+            env:
+              - name: AWS_ID
+                value: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'Instance', $namespace, $name).status.instanceID)
+              - name: SUFFIX
+                value: ($suffix)
+              - name: SG_A_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SG_A_ID)
+              - name: SG_B_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.SG_B_ID)
+              - name: AMI_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AMI_ID)
+              - name: VPC_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_ID)
+              - name: VPC_IPV6_CIDR
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.VPC_IPV6_CIDR)
+              - name: IPV6_SUBNET_ID
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.IPV6_SUBNET_ID)
+              - name: IPV6_ADDR_1
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.IPV6_ADDR_1)
+              - name: IPV6_ADDR_2
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.IPV6_ADDR_2)
+              - name: PROFILE_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PROFILE_A)
+              - name: PROFILE_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PROFILE_B)
+              - name: PLACEMENT_GROUP_A
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PLACEMENT_GROUP_A)
+              - name: PLACEMENT_GROUP_B
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PLACEMENT_GROUP_B)
+              - name: TERMINATION_GUARD
+                value: (x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.TERMINATION_GUARD)
+            content: |-
+              export AWS_DEFAULT_OUTPUT=json AWS_RETRY_MODE=adaptive
+              # A call that fails prints its error, and leaves jq no JSON to read
+              jq -n \
+                --argjson describeInstances "$(aws ec2 describe-instances --instance-ids $AWS_ID --query 'Reservations[0].Instances[0].{imageID: ImageId, instanceType: InstanceType, subnetRef: SubnetId}')" \
+                --argjson iamInstanceProfile "$(arn=$(aws ec2 describe-instances --instance-ids $AWS_ID --query 'Reservations[0].Instances[0].IamInstanceProfile.Arn' --output text) && printf '{"name":"%s"}' "${arn##*/}")" \
+                --argjson instanceInitiatedShutdownBehavior "$(aws ec2 describe-instance-attribute --instance-id $AWS_ID --attribute instanceInitiatedShutdownBehavior --query 'InstanceInitiatedShutdownBehavior.Value')" \
+                --argjson resource "$(aws ec2 describe-instances --instance-ids $AWS_ID --query 'Reservations[0].Instances[0]')" \
+                '$ARGS.named'
+            check:
+              ($error): null
+              (json_parse($stdout)):
+                describeInstances:
+                  imageID: (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.AMI_ID]))
+                  instanceType: t3.micro
+                  subnetRef: (x_k8s_get($client, 'ec2.services.k8s.aws/v1alpha1', 'Subnet', $namespace, 'instance-subnet').status.subnetID)
+                iamInstanceProfile:
+                  name: (join('', [x_k8s_get($client, 'v1', 'ConfigMap', $namespace, 'ack-test-values').data.PROFILE_B]))
                 instanceInitiatedShutdownBehavior: stop
                 resource:
                   (sort(SecurityGroups[].GroupId)):
