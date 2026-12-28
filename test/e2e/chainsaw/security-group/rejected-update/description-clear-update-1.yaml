@@ -1,0 +1,29 @@
+# Hand-written. rules.yaml with port 22's description removed, plus a rule that
+# references a security group that doesn't exist, which AWS rejects.
+apiVersion: ec2.services.k8s.aws/v1alpha1
+kind: SecurityGroup
+metadata:
+  name: rejected-update
+spec:
+  name: (join('', ['ack-chainsaw-', $suffix]))
+  description: Created by a hand-written ACK Chainsaw test
+  vpcRef:
+    from:
+      name: rejected-update-vpc
+  ingressRules:
+    - ipProtocol: tcp
+      fromPort: 443
+      toPort: 443
+      ipRanges:
+        - cidrIP: 10.0.0.0/8
+        - cidrIP: 192.168.0.0/16
+    - ipProtocol: tcp
+      fromPort: 22
+      toPort: 22
+      ipRanges:
+        - cidrIP: 10.0.0.0/8
+    - ipProtocol: tcp
+      fromPort: 8080
+      toPort: 8080
+      userIDGroupPairs:
+        - groupID: sg-0badbadbad0000000
