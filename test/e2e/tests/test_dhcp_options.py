@@ -231,6 +231,77 @@ class TestDhcpOptions:
         # Check dhcpOptions no longer exists in AWS
         ec2_validator.assert_dhcp_options(resource_id, exists=False)
 
+    @pytest.mark.resource_data({'create_vpc': True, 'tag_key': 'initialtagkey', 'tag_value': 'initialtagvalue'})
+    def test_update_vpc_and_tags_together(self, ec2_client, simple_vpc, simple_dhcp_options):
+        (ref, cr) = simple_dhcp_options
+        (_, vpc_cr) = simple_vpc
+
+        resource_id = cr["status"]["dhcpOptionsID"]
+        vpc_id = vpc_cr["status"]["vpcID"]
+
+        assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+
+        ec2_validator = EC2Validator(ec2_client)
+        ec2_validator.assert_dhcp_options(resource_id)
+
+        # Attach the VPC and change the tags in a single patch
+        updates = {
+            "spec": {
+                "vpc": [vpc_id],
+                "tags": [
+                    {
+                        "key": "updatedtagkey",
+                        "value": "updatedtagvalue",
+                    }
+                ],
+            },
+        }
+        k8s.patch_custom_resource(ref, updates)
+        time.sleep(MODIFY_WAIT_AFTER_SECONDS)
+
+        assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+
+        # Wait through at least one more reconcile: the bug wrote the old
+        # tags back into the spec, and the next reconcile reverted AWS.
+        time.sleep(MODIFY_WAIT_AFTER_SECONDS * 2)
+
+        updated_tags = {
+            "updatedtagkey": "updatedtagvalue"
+        }
+        for _ in range(2):
+            assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
+
+            # Only the new user tags are in the Spec
+            resource = k8s.get_resource(ref)
+            assert len(resource["spec"]["tags"]) == 1
+            assert resource["spec"]["tags"][0]["key"] == "updatedtagkey"
+            assert resource["spec"]["tags"][0]["value"] == "updatedtagvalue"
+            assert resource["spec"]["vpc"] == [vpc_id]
+
+            # AWS has the new user tags; system tags persist
+            dhcp_options = ec2_validator.get_dhcp_options(resource_id)
+            tags.assert_ack_system_tags(
+                tags=dhcp_options["Tags"],
+            )
+            tags.assert_equal_without_ack_tags(
+                expected=updated_tags,
+                actual=dhcp_options["Tags"],
+            )
+
+            # The VPC is associated with the DHCP options
+            ec2_validator.assert_dhcp_vpc_association(resource_id, vpc_id)
+
+            time.sleep(MODIFY_WAIT_AFTER_SECONDS)
+
+        # Delete k8s resource
+        _, deleted = k8s.delete_custom_resource(ref, 3, 10)
+        assert deleted is True
+
+        time.sleep(DELETE_WAIT_AFTER_SECONDS)
+
+        # Check DHCP Options no longer exists in AWS
+        ec2_validator.assert_dhcp_options(resource_id, exists=False)
+
     @pytest.mark.resource_data({'create_vpc': True, 'resource_file': 'dhcp_options_vpc_ref'})
     def test_dhcpoptions_creation_with_vpcref(self,ec2_client, simple_dhcp_options):
         (ref, cr) = simple_dhcp_options
