@@ -32,6 +32,11 @@
 	}
 
 	// Only continue if something other than Tags or certain fields has changed in the Spec
-	if !delta.DifferentExcept("Spec.Tags", "Spec.AllowedPrincipals", "Spec.SupportedRegions") {
+	exceptPaths := []string{"Spec.Tags", "Spec.AllowedPrincipals", "Spec.SupportedRegions"}
+	if len(desired.ko.Spec.SupportedIPAddressTypes) == 0 {
+		// Not managed, see setModifiedFields
+		exceptPaths = append(exceptPaths, "Spec.SupportedIPAddressTypes")
+	}
+	if !delta.DifferentExcept(exceptPaths...) {
 		return updated, nil
 	}

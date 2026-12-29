@@ -527,7 +527,12 @@ func (rm *resourceManager) sdkUpdate(
 	}
 
 	// Only continue if something other than Tags or certain fields has changed in the Spec
-	if !delta.DifferentExcept("Spec.Tags", "Spec.AllowedPrincipals", "Spec.SupportedRegions") {
+	exceptPaths := []string{"Spec.Tags", "Spec.AllowedPrincipals", "Spec.SupportedRegions"}
+	if len(desired.ko.Spec.SupportedIPAddressTypes) == 0 {
+		// Not managed, see setModifiedFields
+		exceptPaths = append(exceptPaths, "Spec.SupportedIPAddressTypes")
+	}
+	if !delta.DifferentExcept(exceptPaths...) {
 		return updated, nil
 	}
 
@@ -535,6 +540,7 @@ func (rm *resourceManager) sdkUpdate(
 	if err != nil {
 		return nil, err
 	}
+	setModifiedFields(desired, latest, delta, input)
 
 	var resp *svcsdk.ModifyVpcEndpointServiceConfigurationOutput
 	_ = resp
@@ -560,11 +566,15 @@ func (rm *resourceManager) newUpdateRequestPayload(
 ) (*svcsdk.ModifyVpcEndpointServiceConfigurationInput, error) {
 	res := &svcsdk.ModifyVpcEndpointServiceConfigurationInput{}
 
-	if r.ko.Spec.AcceptanceRequired != nil {
-		res.AcceptanceRequired = r.ko.Spec.AcceptanceRequired
+	if delta.DifferentAt("Spec.AcceptanceRequired") {
+		if r.ko.Spec.AcceptanceRequired != nil {
+			res.AcceptanceRequired = r.ko.Spec.AcceptanceRequired
+		}
 	}
-	if r.ko.Spec.PrivateDNSName != nil {
-		res.PrivateDnsName = r.ko.Spec.PrivateDNSName
+	if delta.DifferentAt("Spec.PrivateDNSName") {
+		if r.ko.Spec.PrivateDNSName != nil {
+			res.PrivateDnsName = r.ko.Spec.PrivateDNSName
+		}
 	}
 	if r.ko.Status.ServiceID != nil {
 		res.ServiceId = r.ko.Status.ServiceID

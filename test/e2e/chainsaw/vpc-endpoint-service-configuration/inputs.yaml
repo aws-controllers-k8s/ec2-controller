@@ -124,10 +124,7 @@ create:
     value: initialtagvalue
 # ModifyVpcEndpointServiceConfiguration changes the acceptance setting, the
 # private DNS name, the IP address types, the supported regions and the load
-# balancers. A failed step ends the test, so the changes expected to work come
-# first, and each one known or expected not to work comes last, in its own
-# update: removing the private DNS name, then adding an IP address type and a
-# load balancer (aws-controllers-k8s/community#3200).
+# balancers.
 updates:
 - acceptanceRequired: true
   privateDNSName: ack-chainsaw-$SUFFIX.example.com
@@ -166,6 +163,17 @@ variants:
     - $GWLB_ARN
 notFoundCode: InvalidVpcEndpointServiceId.NotFound
 checks:
+  # The order of the load balancers and the IP address types has no meaning,
+  # and AWS doesn't promise to keep it
+  networkLoadBalancerARNs:
+    path: NetworkLoadBalancerArns
+    unordered: true
+  gatewayLoadBalancerARNs:
+    path: GatewayLoadBalancerArns
+    unordered: true
+  supportedIPAddressTypes:
+    path: SupportedIpAddressTypes
+    unordered: true
   # Each region comes back as a structure with its state. A region being
   # removed stays listed as Deleting for a while, so only Pending and Available
   # count. The spec lists the home region first, then the others, and the
@@ -183,13 +191,3 @@ checks:
       aws ec2 describe-vpc-endpoint-service-permissions --service-id $AWS_ID
       --query 'sort(AllowedPrincipals[].Principal)'
     unordered: true
-
-# Held back until the controller bugs the tests found are fixed, and the
-# create-only fields are marked is_immutable in generator.yaml. Drop an entry
-# to run it again.
-skip:
-  updates:
-    gatewayLoadBalancerARNs: "never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)"
-    networkLoadBalancerARNs: "never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)"
-    privateDNSName: "setting it works, but removing it is never applied (aws-controllers-k8s/community#3200)"
-    supportedIPAddressTypes: "never applied: the update request carries no add or remove fields, but reports Synced (aws-controllers-k8s/community#3200)"

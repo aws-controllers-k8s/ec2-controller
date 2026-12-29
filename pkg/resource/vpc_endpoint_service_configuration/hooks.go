@@ -24,6 +24,7 @@ import (
 	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	ackutil "github.com/aws-controllers-k8s/runtime/pkg/util"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
@@ -152,6 +153,11 @@ func customPreCompare(
 	a *resource,
 	b *resource,
 ) {
+	// AWS reports no private DNS name as nil, so an empty one in the spec is no difference.
+	if aws.ToString(a.ko.Spec.PrivateDNSName) == "" && b.ko.Spec.PrivateDNSName == nil {
+		b.ko.Spec.PrivateDNSName = a.ko.Spec.PrivateDNSName
+	}
+
 	desiredRegions := a.ko.Spec.SupportedRegions
 	latestRegions := b.ko.Spec.SupportedRegions
 
@@ -215,6 +221,47 @@ func (rm *resourceManager) syncSupportedRegions(
 	_, err = rm.sdkapi.ModifyVpcEndpointServiceConfiguration(ctx, input)
 	rm.metrics.RecordAPICall("UPDATE", "ModifyVpcEndpointServiceConfiguration", err)
 	return err
+}
+
+// setModifiedFields sets the Add* and Remove* fields of the update request, which the generated code does not map.
+func setModifiedFields(
+	desired *resource,
+	latest *resource,
+	delta *ackcompare.Delta,
+	input *svcsdk.ModifyVpcEndpointServiceConfigurationInput,
+) {
+	if delta.DifferentAt("Spec.NetworkLoadBalancerARNs") {
+		input.AddNetworkLoadBalancerArns, input.RemoveNetworkLoadBalancerArns = listChanges(
+			desired.ko.Spec.NetworkLoadBalancerARNs, latest.ko.Spec.NetworkLoadBalancerARNs)
+	}
+	if delta.DifferentAt("Spec.GatewayLoadBalancerARNs") {
+		input.AddGatewayLoadBalancerArns, input.RemoveGatewayLoadBalancerArns = listChanges(
+			desired.ko.Spec.GatewayLoadBalancerARNs, latest.ko.Spec.GatewayLoadBalancerARNs)
+	}
+	// AWS sets a default when the spec lists no IP address types, so an unset or empty list is not managed.
+	if delta.DifferentAt("Spec.SupportedIPAddressTypes") && len(desired.ko.Spec.SupportedIPAddressTypes) > 0 {
+		input.AddSupportedIpAddressTypes, input.RemoveSupportedIpAddressTypes = listChanges(
+			desired.ko.Spec.SupportedIPAddressTypes, latest.ko.Spec.SupportedIPAddressTypes)
+	}
+	if delta.DifferentAt("Spec.PrivateDNSName") && aws.ToString(desired.ko.Spec.PrivateDNSName) == "" {
+		input.PrivateDnsName = nil
+		input.RemovePrivateDnsName = aws.Bool(true)
+	}
+}
+
+// listChanges returns the values to add to and to remove from latest to get desired.
+func listChanges(desired, latest []*string) (toAdd, toRemove []string) {
+	for _, v := range desired {
+		if !ackutil.InStringPs(*v, latest) {
+			toAdd = append(toAdd, *v)
+		}
+	}
+	for _, v := range latest {
+		if !ackutil.InStringPs(*v, desired) {
+			toRemove = append(toRemove, *v)
+		}
+	}
+	return toAdd, toRemove
 }
 
 // Sets additional fields (not covered by CREATE Op) on the resource's object

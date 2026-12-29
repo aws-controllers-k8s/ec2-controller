@@ -7,7 +7,7 @@ api_directory_checksum: 011b29f48df80bab79f9f38c7c4f831fd5adc7ab
 api_version: v1alpha1
 aws_service_sdk_version: v1.290.1
 generator_config_info:
-  file_checksum: 21d8fbfc3556da9c899b740babe0cf3bd7b02a2d
+  file_checksum: b2d7fe2af47575dc721f259c55ba20c40014a1d4
   original_file_name: generator.yaml
 last_modification:
   reason: API generation
