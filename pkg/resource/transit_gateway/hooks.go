@@ -18,6 +18,7 @@ import (
 	"fmt"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackerrors "github.com/aws-controllers-k8s/runtime/pkg/errors"
 	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -61,6 +62,17 @@ func (rm *resourceManager) customUpdateTransitGateway(
 	// (now updated.Spec) reflects the latest resource state.
 	updated = rm.concreteResource(desired.DeepCopy())
 
+	// The CRD rejects editing multicastSupport, but not removing it and adding
+	// it back with another value. Stop before changing anything else.
+	if desired.ko.Spec.Options != nil && desired.ko.Spec.Options.MulticastSupport != nil &&
+		latest.ko.Spec.Options != nil && latest.ko.Spec.Options.MulticastSupport != nil &&
+		delta.DifferentAt("Spec.Options.MulticastSupport") {
+		return latest, ackerrors.NewTerminalError(fmt.Errorf(
+			"options.multicastSupport cannot be modified after the transit gateway is created, it is %q; remove the field to clear this error",
+			*latest.ko.Spec.Options.MulticastSupport,
+		))
+	}
+
 	if delta.DifferentAt("Spec.Tags") {
 		if err := tags.Sync(
 			ctx, rm.sdkapi, rm.metrics, *latest.ko.Status.TransitGatewayID,
@@ -101,8 +113,8 @@ func (rm *resourceManager) customUpdateTransitGateway(
 
 // newModifyTransitGatewayInput returns the ModifyTransitGateway request for
 // the description and options that differ, or nil if there are none. A field
-// the spec doesn't set is left as it is in AWS. multicastSupport is immutable,
-// as ModifyTransitGateway can't change it.
+// the spec doesn't set is left as it is in AWS. ModifyTransitGateway can't
+// change multicastSupport, see customUpdateTransitGateway.
 func newModifyTransitGatewayInput(
 	desired *resource,
 	latest *resource,

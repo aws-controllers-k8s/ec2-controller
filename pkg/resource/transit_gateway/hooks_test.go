@@ -21,6 +21,7 @@ import (
 	"net/url"
 	"testing"
 
+	ackerrors "github.com/aws-controllers-k8s/runtime/pkg/errors"
 	ackmetrics "github.com/aws-controllers-k8s/runtime/pkg/metrics"
 	ackrequeue "github.com/aws-controllers-k8s/runtime/pkg/requeue"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -191,13 +192,9 @@ func TestCustomUpdateTransitGateway(t *testing.T) {
 			latest:  transitGateway("available", "set outside ACK", awsOptions()),
 		},
 		{
-			// ModifyTransitGateway can't change multicastSupport, and the CRD
-			// rejects a change to it. Every other option matches AWS, and the
-			// CIDR blocks only differ in order.
-			name: "multicastSupport alone makes no call",
+			name: "CIDR blocks in another order make no call",
 			desired: func() *resource {
 				options := awsOptions()
-				options.MulticastSupport = aws.String("enable")
 				options.TransitGatewayCIDRBlocks = aws.StringSlice([]string{"10.0.1.0/24", "10.0.0.0/24"})
 				return transitGateway("available", "same", options)
 			}(),
@@ -277,4 +274,37 @@ func TestCustomUpdateTransitGateway_WaitsUntilAvailable(t *testing.T) {
 	assert.Equal(t, ackrequeue.DefaultRequeueAfterDuration, requeue.Duration())
 	require.Len(t, *forms, 1)
 	assert.Equal(t, "CreateTags", (*forms)[0].Get("Action"))
+}
+
+// ModifyTransitGateway can't change multicastSupport. The CRD rejects editing
+// it, but not removing it and adding it back with another value, so the update
+// stops with a terminal error before it changes anything else.
+func TestCustomUpdateTransitGateway_MulticastSupportChangeIsTerminal(t *testing.T) {
+	rm, forms := stubEC2(t, modifyResponse("available"))
+	options := awsOptions()
+	options.MulticastSupport = aws.String("enable")
+	desired := transitGateway("available", "after", options)
+	desired.ko.Spec.Tags = []*svcapitypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}}
+	latest := transitGateway("available", "before", awsOptions())
+
+	_, err := rm.customUpdateTransitGateway(context.Background(), desired, latest, newResourceDelta(desired, latest))
+
+	var terminal *ackerrors.TerminalError
+	require.ErrorAs(t, err, &terminal)
+	assert.Contains(t, err.Error(), `options.multicastSupport cannot be modified after the transit gateway is created, it is "disable"`)
+	assert.Empty(t, *forms)
+}
+
+// A gateway AWS reports without multicastSupport isn't treated as changed.
+func TestCustomUpdateTransitGateway_MulticastSupportNotReported(t *testing.T) {
+	rm, forms := stubEC2(t, modifyResponse("available"))
+	desired := transitGateway("available", "", awsOptions())
+	options := awsOptions()
+	options.MulticastSupport = nil
+	latest := transitGateway("available", "", options)
+
+	_, err := rm.customUpdateTransitGateway(context.Background(), desired, latest, newResourceDelta(desired, latest))
+
+	require.NoError(t, err)
+	assert.Empty(t, *forms)
 }
