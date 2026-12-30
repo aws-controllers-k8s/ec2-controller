@@ -122,7 +122,6 @@ func (rm *resourceManager) syncAssociation(
 
 	latestAssociations := make(map[string]string)
 	desiredAssociations := make(map[string]string)
-	associationidSubnet := make(map[string]string)
 
 	if latest != nil {
 		for _, association := range latest.ko.Spec.Associations {
@@ -131,9 +130,6 @@ func (rm *resourceManager) syncAssociation(
 			}
 			if association.SubnetID != nil {
 				latestAssociations[*association.SubnetID] = TypeSubnet
-			}
-			if association.NetworkACLAssociationID != nil && association.SubnetID != nil {
-				associationidSubnet[*association.SubnetID] = *association.NetworkACLAssociationID
 			}
 		}
 	}
@@ -149,9 +145,10 @@ func (rm *resourceManager) syncAssociation(
 	}
 	// Determining the associations to be added and deleted by comparing associations of latest and desired.
 	toAdd := lo.OmitByKeys(desiredAssociations, lo.Keys(latestAssociations))
-	includedSubnets := lo.PickByKeys(associationidSubnet, lo.Keys(desiredAssociations))
-	associations_diff := lo.OmitByKeys(latestAssociations, lo.Keys(desiredAssociations))
-	toDelete := lo.OmitByKeys(associations_diff, lo.Values(includedSubnets))
+	toDelete := make(map[string]string)
+	if latest != nil {
+		toDelete = associationsToDelete(latest.ko.Spec.Associations, desiredAssociations)
+	}
 
 	upsertErr := rm.upsertNewAssociations(ctx, desired, latest, toAdd)
 	if upsertErr != nil {
@@ -163,6 +160,29 @@ func (rm *resourceManager) syncAssociation(
 	}
 	return nil
 
+}
+
+// associationsToDelete returns the latest associations that desired has neither
+// by association ID nor by subnet ID. Each is returned once, because replacing
+// an association makes its ID invalid. It's keyed by association ID, or by
+// subnet ID when the association ID isn't known.
+func associationsToDelete(
+	latest []*svcapitypes.NetworkACLAssociation,
+	desired map[string]string,
+) map[string]string {
+	toDelete := make(map[string]string)
+	for _, association := range latest {
+		id, subnetID := association.NetworkACLAssociationID, association.SubnetID
+		if id != nil && desired[*id] != "" || subnetID != nil && desired[*subnetID] != "" {
+			continue
+		}
+		if id != nil {
+			toDelete[*id] = TypeNaclAssocId
+		} else if subnetID != nil {
+			toDelete[*subnetID] = TypeSubnet
+		}
+	}
+	return toDelete
 }
 
 func (rm *resourceManager) deleteOldAssociations(
