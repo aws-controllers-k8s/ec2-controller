@@ -174,8 +174,77 @@ func TestCustomUpdateTransitGateway(t *testing.T) {
 			},
 		},
 		{
-			// The lists differ, so the delta does too, but there's no block to
-			// add or remove.
+			name: "a CIDR block is added",
+			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24", "10.0.1.0/24"}),
+			}),
+			latest: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24"}),
+			}),
+			wantForm: url.Values{
+				"Options.AddTransitGatewayCidrBlocks.1":    {"10.0.1.0/24"},
+				"Options.AddTransitGatewayCidrBlocks.2":    nil,
+				"Options.RemoveTransitGatewayCidrBlocks.1": nil,
+			},
+		},
+		{
+			name: "a CIDR block is removed",
+			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24"}),
+			}),
+			latest: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24", "10.0.1.0/24"}),
+			}),
+			wantForm: url.Values{
+				"Options.AddTransitGatewayCidrBlocks.1":    nil,
+				"Options.RemoveTransitGatewayCidrBlocks.1": {"10.0.1.0/24"},
+				"Options.RemoveTransitGatewayCidrBlocks.2": nil,
+			},
+		},
+		{
+			name: "a new CIDR block listed twice is added once",
+			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.1.0/24", "10.0.1.0/24"}),
+			}),
+			latest: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24"}),
+			}),
+			wantForm: url.Values{
+				"Options.AddTransitGatewayCidrBlocks.1":    {"10.0.1.0/24"},
+				"Options.AddTransitGatewayCidrBlocks.2":    nil,
+				"Options.RemoveTransitGatewayCidrBlocks.1": {"10.0.0.0/24"},
+				"Options.RemoveTransitGatewayCidrBlocks.2": nil,
+			},
+		},
+		{
+			// AWS stores an IPv6 block in its canonical form.
+			name: "an IPv6 CIDR block written differently from AWS's makes no call",
+			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"FD00:00AB::/64", "10.0.0.0/24"}),
+			}),
+			latest: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24", "fd00:ab::/64"}),
+			}),
+		},
+		{
+			// A new block is sent as the spec writes it, and an old one as AWS
+			// does.
+			name: "a changed IPv6 CIDR block is added and removed",
+			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"FD00:00AC::/64"}),
+			}),
+			latest: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"fd00:ab::/64"}),
+			}),
+			wantForm: url.Values{
+				"Options.AddTransitGatewayCidrBlocks.1":    {"FD00:00AC::/64"},
+				"Options.AddTransitGatewayCidrBlocks.2":    nil,
+				"Options.RemoveTransitGatewayCidrBlocks.1": {"fd00:ab::/64"},
+				"Options.RemoveTransitGatewayCidrBlocks.2": nil,
+			},
+		},
+		{
+			// AWS already has the block, so there's nothing to add.
 			name: "a CIDR block listed twice makes no call",
 			desired: transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
 				TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24", "10.0.0.0/24"}),
@@ -307,4 +376,51 @@ func TestCustomUpdateTransitGateway_MulticastSupportNotReported(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, *forms)
+}
+
+// The CIDR blocks are compared as prefixes, so the delta doesn't report a
+// difference AWS's read-back can never resolve.
+func TestNewResourceDelta_TransitGatewayCIDRBlocks(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		desired, latest []string
+		wantDifferent   bool
+	}{
+		{name: "same blocks", desired: []string{"10.0.0.0/24"}, latest: []string{"10.0.0.0/24"}},
+		{name: "another order", desired: []string{"10.0.1.0/24", "10.0.0.0/24"}, latest: []string{"10.0.0.0/24", "10.0.1.0/24"}},
+		{name: "IPv6 written differently", desired: []string{"FD00:00AB::/64"}, latest: []string{"fd00:ab::/64"}},
+		{name: "a block listed twice", desired: []string{"10.0.0.0/24", "10.0.0.0/24"}, latest: []string{"10.0.0.0/24"}},
+		{name: "the spec doesn't set them", latest: []string{"10.0.0.0/24"}},
+		{name: "a block added", desired: []string{"10.0.0.0/24", "fd00:ac::/64"}, latest: []string{"10.0.0.0/24"}, wantDifferent: true},
+		{name: "a block removed", desired: []string{"10.0.0.0/24"}, latest: []string{"10.0.0.0/24", "fd00:ab::/64"}, wantDifferent: true},
+		{name: "another IPv6 prefix length", desired: []string{"fd00:ab::/56"}, latest: []string{"fd00:ab::/64"}, wantDifferent: true},
+		{name: "a block that doesn't parse", desired: []string{"not-a-cidr"}, latest: []string{"10.0.0.0/24"}, wantDifferent: true},
+		{name: "another block that doesn't parse", desired: []string{"not-a-cidr"}, latest: []string{"also-not-a-cidr"}, wantDifferent: true},
+		{name: "the same block that doesn't parse", desired: []string{"not-a-cidr"}, latest: []string{"not-a-cidr"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			desired := transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{})
+			if tc.desired != nil {
+				desired.ko.Spec.Options.TransitGatewayCIDRBlocks = aws.StringSlice(tc.desired)
+			}
+			latest := transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+				TransitGatewayCIDRBlocks: aws.StringSlice(tc.latest),
+			})
+
+			delta := newResourceDelta(desired, latest)
+
+			assert.Equal(t, tc.wantDifferent, delta.DifferentAt("Spec.Options.TransitGatewayCIDRBlocks"))
+		})
+	}
+}
+
+// customPreCompare skips the CIDR blocks when either side has no options.
+func TestNewResourceDelta_TransitGatewayWithoutOptions(t *testing.T) {
+	desired := transitGateway("available", "", &svcapitypes.TransitGatewayRequestOptions{
+		TransitGatewayCIDRBlocks: aws.StringSlice([]string{"10.0.0.0/24"}),
+	})
+	latest := transitGateway("available", "", nil)
+
+	assert.True(t, newResourceDelta(desired, latest).DifferentAt("Spec.Options"))
+	assert.True(t, newResourceDelta(latest, desired).DifferentAt("Spec.Options"))
 }

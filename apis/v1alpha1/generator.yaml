@@ -1152,6 +1152,12 @@ resources:
     fields:
       Options.MulticastSupport:
         is_immutable: true
+      Options.TransitGatewayCIDRBlocks:
+        # Compared as prefixes in the delta_pre_compare hook
+        # (customPreCompare), since AWS returns an IPv6 block in its canonical
+        # form; the generated string comparison is skipped.
+        compare:
+          is_ignored: true
       Tags:
         from:
           operation: CreateTags
@@ -1163,6 +1169,8 @@ resources:
         print:
           name: ID
     hooks:
+      delta_pre_compare:
+        code: customPreCompare(delta, a, b)
       sdk_create_post_build_request:
         template_path: hooks/transit_gateway/sdk_create_post_build_request.go.tpl
       sdk_read_many_post_set_output:

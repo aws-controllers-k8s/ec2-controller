@@ -16,6 +16,7 @@ package transit_gateway
 import (
 	"context"
 	"fmt"
+	"net/netip"
 
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
 	ackerrors "github.com/aws-controllers-k8s/runtime/pkg/errors"
@@ -24,7 +25,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/samber/lo"
 
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
 )
@@ -159,10 +159,7 @@ func newModifyTransitGatewayInput(
 		// latest has options here, as the delta has no path below
 		// Spec.Options when one side has none.
 		if d.TransitGatewayCIDRBlocks != nil && delta.DifferentAt("Spec.Options.TransitGatewayCIDRBlocks") {
-			toAdd, toRemove := lo.Difference(
-				aws.ToStringSlice(d.TransitGatewayCIDRBlocks),
-				aws.ToStringSlice(latest.ko.Spec.Options.TransitGatewayCIDRBlocks),
-			)
+			toAdd, toRemove := cidrBlocksDifference(d.TransitGatewayCIDRBlocks, latest.ko.Spec.Options.TransitGatewayCIDRBlocks)
 			if len(toAdd) > 0 || len(toRemove) > 0 {
 				opts.AddTransitGatewayCidrBlocks = toAdd
 				opts.RemoveTransitGatewayCidrBlocks = toRemove
@@ -176,6 +173,49 @@ func newModifyTransitGatewayInput(
 		return nil
 	}
 	return input
+}
+
+// customPreCompare compares the CIDR blocks as prefixes, which the generated
+// compare skips. AWS stores an IPv6 block in its canonical form, so it reads
+// FD00:00AB::/64 back as fd00:ab::/64. A spec that doesn't set the blocks
+// leaves them as they are in AWS.
+func customPreCompare(delta *ackcompare.Delta, a *resource, b *resource) {
+	if a.ko.Spec.Options == nil || b.ko.Spec.Options == nil || a.ko.Spec.Options.TransitGatewayCIDRBlocks == nil {
+		return
+	}
+	toAdd, toRemove := cidrBlocksDifference(a.ko.Spec.Options.TransitGatewayCIDRBlocks, b.ko.Spec.Options.TransitGatewayCIDRBlocks)
+	if len(toAdd) > 0 || len(toRemove) > 0 {
+		delta.Add("Spec.Options.TransitGatewayCIDRBlocks", a.ko.Spec.Options.TransitGatewayCIDRBlocks, b.ko.Spec.Options.TransitGatewayCIDRBlocks)
+	}
+}
+
+// cidrBlocksDifference returns the desired blocks that latest doesn't have, as
+// desired writes them, and the latest blocks that desired doesn't have, as
+// latest writes them. Blocks are compared as prefixes, or as strings if they
+// don't parse.
+func cidrBlocksDifference(desired, latest []*string) (toAdd, toRemove []string) {
+	key := func(block string) string {
+		if prefix, err := netip.ParsePrefix(block); err == nil {
+			return prefix.String()
+		}
+		return block
+	}
+	missing := func(from, in []*string) []string {
+		have := map[string]bool{}
+		for _, block := range in {
+			have[key(aws.ToString(block))] = true
+		}
+		var blocks []string
+		for _, block := range from {
+			k := key(aws.ToString(block))
+			if !have[k] {
+				blocks = append(blocks, aws.ToString(block))
+				have[k] = true
+			}
+		}
+		return blocks
+	}
+	return missing(desired, latest), missing(latest, desired)
 }
 
 // requeueWaitUntilCanModify returns a requeue that waits for the transit
