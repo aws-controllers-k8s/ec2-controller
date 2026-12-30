@@ -25,6 +25,7 @@ import (
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/samber/lo"
+	"k8s.io/apimachinery/pkg/api/equality"
 
 	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
@@ -591,7 +592,10 @@ func updateTagSpecificationsInCreateRequest(r *resource,
 }
 
 // Filter out AWS default rules from latest entries before comparison
-// to ensure consistent state management between desired and actual
+// to ensure consistent state management between desired and actual.
+//
+// Associations are compared here instead of in the generated code, because the
+// read fills in association and network ACL IDs that the spec doesn't have.
 func customPreCompare(
 	delta *ackcompare.Delta,
 	a *resource,
@@ -599,6 +603,38 @@ func customPreCompare(
 ) {
 	a.ko.Spec.Entries = filterDefaultRules(a.ko.Spec.Entries)
 	b.ko.Spec.Entries = filterDefaultRules(b.ko.Spec.Entries)
+
+	if !associationsEqual(a.ko.Spec.Associations, b.ko.Spec.Associations) {
+		delta.Add("Spec.Associations", a.ko.Spec.Associations, b.ko.Spec.Associations)
+	}
+}
+
+// associationsEqual reports whether a and b associate the same subnets,
+// in any order.
+func associationsEqual(a, b []*svcapitypes.NetworkACLAssociation) bool {
+	return containsAssociations(a, b) && containsAssociations(b, a)
+}
+
+// containsAssociations reports whether every association in subset is in set.
+func containsAssociations(set, subset []*svcapitypes.NetworkACLAssociation) bool {
+	return lo.EveryBy(subset, func(want *svcapitypes.NetworkACLAssociation) bool {
+		return lo.ContainsBy(set, func(have *svcapitypes.NetworkACLAssociation) bool {
+			return sameAssociation(have, want)
+		})
+	})
+}
+
+// sameAssociation compares by subnet, because AWS gives a subnet a new
+// association ID each time its network ACL is replaced. It uses the
+// association ID only when one side has no subnet.
+func sameAssociation(a, b *svcapitypes.NetworkACLAssociation) bool {
+	if a.SubnetID != nil && b.SubnetID != nil {
+		return *a.SubnetID == *b.SubnetID
+	}
+	if a.NetworkACLAssociationID != nil && b.NetworkACLAssociationID != nil {
+		return *a.NetworkACLAssociationID == *b.NetworkACLAssociationID
+	}
+	return equality.Semantic.DeepEqual(a, b)
 }
 
 // filter default rules 32767
