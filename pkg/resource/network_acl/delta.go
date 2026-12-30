@@ -43,13 +43,6 @@ func newResourceDelta(
 	}
 	customPreCompare(delta, a, b)
 
-	if len(a.ko.Spec.Associations) != len(b.ko.Spec.Associations) {
-		delta.Add("Spec.Associations", a.ko.Spec.Associations, b.ko.Spec.Associations)
-	} else if len(a.ko.Spec.Associations) > 0 {
-		if !equality.Semantic.Equalities.DeepEqual(a.ko.Spec.Associations, b.ko.Spec.Associations) {
-			delta.Add("Spec.Associations", a.ko.Spec.Associations, b.ko.Spec.Associations)
-		}
-	}
 	if len(a.ko.Spec.Entries) != len(b.ko.Spec.Entries) {
 		delta.Add("Spec.Entries", a.ko.Spec.Entries, b.ko.Spec.Entries)
 	} else if len(a.ko.Spec.Entries) > 0 {

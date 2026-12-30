@@ -1033,6 +1033,10 @@ resources:
       Associations:
         custom_field:
           list_of: NetworkAclAssociation
+        # Compared by subnet in the delta_pre_compare hook (customPreCompare),
+        # since the read fills in IDs that the spec doesn't have.
+        compare:
+          is_ignored: true
       Entries:
         custom_field:
           list_of: NetworkAclEntry
