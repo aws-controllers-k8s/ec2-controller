@@ -41,7 +41,12 @@ variants:
     tags:
     - key: initialtagkey
       value: initialtagvalue
-# No invalid spec: generator.yaml declares no terminal codes for TransitGateway.
+# Nothing is created: AWS rejects the ASN before it creates the gateway
+invalid:
+  spec:
+    options:
+      amazonSideASN: 1
+  message: "InvalidParameterValue: Value (1) for parameter amazonSideAsn is invalid."
 # No notFoundCode: a deleted transit gateway stays in DescribeTransitGateways,
 # in the deleted state, for a while after deletion.
 deleted: "TransitGateways[0].State == 'deleted'"

@@ -7,8 +7,6 @@
 #   - description
 #   - options
 #   - tags
-# Notes:
-#   - inputs give no invalid spec, so there's no ACK.Terminal check
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -28,10 +26,27 @@ spec:
       value: '{.status.transitGatewayID}'
   steps:
     - name: create
+      bindings:
+        - name: terminalMessage
+          value: 'InvalidParameterValue: Value (1) for parameter amazonSideAsn is invalid.'
       try:
         - description: Create the TransitGateway
           apply:
             file: transit-gateway.yaml
+        - description: Create a TransitGateway with an invalid spec
+          apply:
+            file: transit-gateway-invalid.yaml
+        - description: Check the invalid TransitGateway is Terminal
+          assert:
+            resource:
+              apiVersion: ec2.services.k8s.aws/v1alpha1
+              kind: TransitGateway
+              metadata:
+                name: transit-gateway-invalid
+              status:
+                (conditions[?type == 'ACK.Terminal']):
+                  - (contains(message, $terminalMessage)): true
+                    status: "True"
     - name: wait-synced
       use:
         template: ../_templates/assert-synced.yaml
