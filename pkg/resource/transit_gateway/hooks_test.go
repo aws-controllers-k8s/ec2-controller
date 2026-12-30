@@ -331,18 +331,22 @@ func TestCustomUpdateTransitGateway_RequeuesWhileModifying(t *testing.T) {
 // the last change, so the update waits for it to be available. Tags don't
 // wait.
 func TestCustomUpdateTransitGateway_WaitsUntilAvailable(t *testing.T) {
-	rm, forms := stubEC2(t, `<CreateTagsResponse><return>true</return></CreateTagsResponse>`)
-	desired := transitGateway("available", "after", nil)
-	desired.ko.Spec.Tags = []*svcapitypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}}
-	latest := transitGateway("modifying", "before", nil)
+	for _, state := range []string{"modifying", "deleting"} {
+		t.Run(state, func(t *testing.T) {
+			rm, forms := stubEC2(t, `<CreateTagsResponse><return>true</return></CreateTagsResponse>`)
+			desired := transitGateway("available", "after", nil)
+			desired.ko.Spec.Tags = []*svcapitypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}}
+			latest := transitGateway(state, "before", nil)
 
-	_, err := rm.customUpdateTransitGateway(context.Background(), desired, latest, newResourceDelta(desired, latest))
+			_, err := rm.customUpdateTransitGateway(context.Background(), desired, latest, newResourceDelta(desired, latest))
 
-	var requeue *ackrequeue.RequeueNeededAfter
-	require.ErrorAs(t, err, &requeue)
-	assert.Equal(t, ackrequeue.DefaultRequeueAfterDuration, requeue.Duration())
-	require.Len(t, *forms, 1)
-	assert.Equal(t, "CreateTags", (*forms)[0].Get("Action"))
+			var requeue *ackrequeue.RequeueNeededAfter
+			require.ErrorAs(t, err, &requeue)
+			assert.Equal(t, ackrequeue.DefaultRequeueAfterDuration, requeue.Duration())
+			require.Len(t, *forms, 1)
+			assert.Equal(t, "CreateTags", (*forms)[0].Get("Action"))
+		})
+	}
 }
 
 // ModifyTransitGateway can't change multicastSupport. The CRD rejects editing
