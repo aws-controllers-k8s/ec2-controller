@@ -1,6 +1,7 @@
 	
     if found {
         rm.addRoutesToStatus(ko, resp.RouteTables[0])
+        checkRoutesInStatus(r, &resource{ko})
     }
 	if tagsEqual(r.ko.Spec.Tags, ko.Spec.Tags) {
 		// if resource's initial tags and response tags are equal,

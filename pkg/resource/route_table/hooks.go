@@ -15,18 +15,27 @@ package route_table
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 
 	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
+	ackv1alpha1 "github.com/aws-controllers-k8s/runtime/apis/core/v1alpha1"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackcondition "github.com/aws-controllers-k8s/runtime/pkg/condition"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
+	"github.com/aws/aws-sdk-go-v2/aws"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/samber/lo"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const LocalRouteGateway = "local"
+
+// routesNotInStatusMessage is the message of the ACK.ResourceSynced condition
+// that expectRoutesInStatus sets.
+var routesNotInStatusMessage = "Waiting for the changed routes to appear in the route table"
 
 func (rm *resourceManager) createRoutes(
 	ctx context.Context,
@@ -160,7 +169,9 @@ func (rm *resourceManager) customUpdateRouteTable(
 		}
 		// A ReadOne call is made to refresh Status.RouteStatuses
 		// with the recently-updated data from the above `sync` call
-		updated, err = rm.sdkFind(ctx, desired)
+		changed := rm.concreteResource(desired.DeepCopy())
+		expectRoutesInStatus(changed)
+		updated, err = rm.sdkFind(ctx, changed)
 		if err != nil {
 			return nil, err
 		}
@@ -193,6 +204,102 @@ func (rm *resourceManager) addRoutesToStatus(
 		}
 		ko.Status.RouteStatuses = routesInStatus
 	}
+}
+
+// expectRoutesInStatus marks r, whose routes the controller has just changed, as
+// not synced until checkRoutesInStatus finds them in the status.
+//
+// EC2 is eventually consistent: DescribeRouteTables may still return the old
+// routes right after CreateRoute or DeleteRoute.
+func expectRoutesInStatus(r *resource) {
+	ackcondition.SetSynced(r, corev1.ConditionFalse, &routesNotInStatusMessage, nil)
+}
+
+// checkRoutesInStatus removes the mark of expectRoutesInStatus from latest, just
+// read from AWS, if its status has the routes of r. Otherwise the mark stays,
+// and the runtime reads the route table again after a while.
+//
+// It does nothing for a resource without the mark, so routes that differ from
+// the spec for another reason do not change the condition.
+func checkRoutesInStatus(r *resource, latest *resource) {
+	synced := ackcondition.Synced(latest)
+	if synced == nil || synced.Message == nil || *synced.Message != routesNotInStatusMessage {
+		return
+	}
+	if !routesMatchStatus(r.ko.Spec.Routes, latest.ko.Status.RouteStatuses) {
+		return
+	}
+	latest.ko.Status.Conditions = lo.Reject(
+		latest.ko.Status.Conditions,
+		func(c *ackv1alpha1.Condition, _ int) bool { return c == synced },
+	)
+}
+
+// routesMatchStatus returns true if statuses has every route of routes, and no
+// other route made by CreateRoute.
+//
+// Routes to a prefix list are left out: the controller does not manage those to
+// the lists that AWS owns, see excludeAWSRoute.
+func routesMatchStatus(
+	routes []*svcapitypes.CreateRouteInput,
+	statuses []*svcapitypes.Route,
+) bool {
+	for _, route := range removeLocalRoute(routes) {
+		if route.DestinationPrefixListID == nil &&
+			!lo.ContainsBy(statuses, func(status *svcapitypes.Route) bool {
+				return routeMatchesStatus(route, status)
+			}) {
+			return false
+		}
+	}
+	for _, status := range statuses {
+		if status.DestinationPrefixListID == nil &&
+			aws.ToString(status.Origin) == string(svcsdktypes.RouteOriginCreateRoute) &&
+			!lo.ContainsBy(routes, func(route *svcapitypes.CreateRouteInput) bool {
+				return routeMatchesStatus(route, status)
+			}) {
+			return false
+		}
+	}
+	return true
+}
+
+// routeMatchesStatus returns true if every field that is set in route has the
+// same value in status. EC2 adds others, such as the network interface of an
+// instance.
+func routeMatchesStatus(route *svcapitypes.CreateRouteInput, status *svcapitypes.Route) bool {
+	matches := func(want, got *string) bool {
+		return want == nil || got != nil && *want == *got
+	}
+	return cidrMatches(route.DestinationCIDRBlock, status.DestinationCIDRBlock) &&
+		cidrMatches(route.DestinationIPv6CIDRBlock, status.DestinationIPv6CIDRBlock) &&
+		matches(route.DestinationPrefixListID, status.DestinationPrefixListID) &&
+		matches(route.CarrierGatewayID, status.CarrierGatewayID) &&
+		matches(route.CoreNetworkARN, status.CoreNetworkARN) &&
+		matches(route.EgressOnlyInternetGatewayID, status.EgressOnlyInternetGatewayID) &&
+		matches(route.GatewayID, status.GatewayID) &&
+		matches(route.InstanceID, status.InstanceID) &&
+		matches(route.LocalGatewayID, status.LocalGatewayID) &&
+		matches(route.NATGatewayID, status.NATGatewayID) &&
+		matches(route.NetworkInterfaceID, status.NetworkInterfaceID) &&
+		matches(route.TransitGatewayID, status.TransitGatewayID) &&
+		// EC2 returns a VPC endpoint as the gateway of the route.
+		matches(route.VPCEndpointID, status.GatewayID) &&
+		matches(route.VPCPeeringConnectionID, status.VPCPeeringConnectionID)
+}
+
+// cidrMatches returns true if want is nil or the same block as got. EC2 returns
+// the canonical form of a block: 10.0.0.0/24 for 10.0.0.1/24.
+func cidrMatches(want, got *string) bool {
+	if want == nil || got == nil {
+		return want == nil
+	}
+	w, wErr := netip.ParsePrefix(*want)
+	g, gErr := netip.ParsePrefix(*got)
+	if wErr != nil || gErr != nil {
+		return *want == *got
+	}
+	return w.Masked() == g.Masked()
 }
 
 // tagsEqual aliases tags.Equal so the generated sdk.go hooks can call it

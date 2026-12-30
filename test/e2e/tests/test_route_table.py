@@ -129,7 +129,8 @@ class TestRouteTable:
         _ = k8s.patch_custom_resource(ref, patch)
         time.sleep(DEFAULT_WAIT_AFTER_SECONDS)
 
-        # assert patched state
+        # assert patched state, once the controller has read the new route
+        assert k8s.wait_on_condition(ref, "ACK.ResourceSynced", "True", wait_periods=5)
         resource = k8s.get_resource(ref)
         assert len(resource['status']['routeStatuses']) == 2
         

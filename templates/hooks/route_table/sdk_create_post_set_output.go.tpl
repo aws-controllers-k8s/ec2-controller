@@ -11,6 +11,7 @@
 		if err := rm.createRoutes(ctx, &resource{copy}); err != nil {
 			return nil, err
 		}
+		expectRoutesInStatus(&resource{ko})
 	}
 
 	if tagsEqual(desired.ko.Spec.Tags, ko.Spec.Tags) {
