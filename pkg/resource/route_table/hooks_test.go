@@ -115,26 +115,23 @@ func TestCustomerPreCompare(t *testing.T) {
 	}
 }
 
-const (
-	localRouteXML = `<item><destinationCidrBlock>10.0.0.0/16</destinationCidrBlock><gatewayId>local</gatewayId><state>active</state><origin>CreateRouteTable</origin></item>`
-	igwRouteXML   = `<item><destinationCidrBlock>0.0.0.0/0</destinationCidrBlock><gatewayId>igw-1</gatewayId><state>active</state><origin>CreateRoute</origin></item>`
-)
+const localRouteXML = `<item><destinationCidrBlock>10.0.0.0/16</destinationCidrBlock><gatewayId>local</gatewayId><origin>CreateRouteTable</origin></item>`
 
-// stubEC2 returns a resource manager whose EC2 client talks to a stub that
-// accepts every change, and whose DescribeRouteTables returns routes.
-func stubEC2(t *testing.T, routes string) *resourceManager {
+// stubEC2 returns a resource manager whose EC2 client talks to a stub. The stub
+// accepts every change, but its route table only ever has the local route, and
+// pl-aws is a prefix list that AWS owns.
+func stubEC2(t *testing.T) *resourceManager {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		form, _ := url.ParseQuery(string(body))
-		table := `<routeTableId>rtb-1</routeTableId><vpcId>vpc-1</vpcId><routeSet>`
-		switch action := form.Get("Action"); action {
-		case "CreateRouteTable":
-			_, _ = io.WriteString(w, `<CreateRouteTableResponse><routeTable>`+table+localRouteXML+`</routeSet></routeTable></CreateRouteTableResponse>`)
-		case "DescribeRouteTables":
-			_, _ = io.WriteString(w, `<DescribeRouteTablesResponse><routeTableSet><item>`+table+routes+`</routeSet></item></routeTableSet></DescribeRouteTablesResponse>`)
-		default:
-			_, _ = io.WriteString(w, `<`+action+`Response></`+action+`Response>`)
-		}
+		action := form.Get("Action")
+		table := `<routeTableId>rtb-1</routeTableId><vpcId>vpc-1</vpcId><routeSet>` + localRouteXML + `</routeSet>`
+		content := map[string]string{
+			"CreateRouteTable":           `<routeTable>` + table + `</routeTable>`,
+			"DescribeRouteTables":        `<routeTableSet><item>` + table + `</item></routeTableSet>`,
+			"DescribeManagedPrefixLists": `<prefixListSet><item><prefixListId>pl-aws</prefixListId><ownerId>AWS</ownerId></item></prefixListSet>`,
+		}[action]
+		_, _ = io.WriteString(w, `<`+action+`Response>`+content+`</`+action+`Response>`)
 	}))
 	t.Cleanup(srv.Close)
 	return &resourceManager{
@@ -150,117 +147,92 @@ func routeTable(routes ...*svcapitypes.CreateRouteInput) *resource {
 	}}
 }
 
-func igwRoute() *svcapitypes.CreateRouteInput {
-	return &svcapitypes.CreateRouteInput{
-		DestinationCIDRBlock: aws.String("0.0.0.0/0"),
-		GatewayID:            aws.String("igw-1"),
-	}
-}
-
-// assertWaitsForRoutes checks that r is marked as not synced if waits is true,
+// assertRoutesChanged checks that r is marked as not synced if changed is true,
 // and otherwise has no ACK.ResourceSynced condition, so the runtime sets it.
-func assertWaitsForRoutes(t *testing.T, r *resource, waits bool) {
+func assertRoutesChanged(t *testing.T, r *resource, changed bool) {
 	t.Helper()
 	synced := ackcondition.Synced(r)
-	if !waits {
+	if !changed {
 		assert.Nil(t, synced)
 		return
 	}
 	require.NotNil(t, synced)
 	assert.Equal(t, corev1.ConditionFalse, synced.Status)
-	assert.Equal(t, routesNotInStatusMessage, *synced.Message)
+	assert.Equal(t, routesChangedMessage, *synced.Message)
 }
 
 // After a create, the runtime reads the route table with what sdkCreate
-// returned, and takes the status from that read.
-func TestCreate_WaitsForRoutes(t *testing.T) {
+// returned, and takes the status, with the conditions, from that read.
+func TestCreate_NotSyncedAfterRoutesChange(t *testing.T) {
+	igwRoute := &svcapitypes.CreateRouteInput{DestinationCIDRBlock: aws.String("0.0.0.0/0"), GatewayID: aws.String("igw-1")}
+	localRoute := &svcapitypes.CreateRouteInput{DestinationCIDRBlock: aws.String("10.0.0.0/16"), GatewayID: aws.String("local")}
 	for _, tc := range []struct {
-		name   string
-		routes string
-		waits  bool
+		name    string
+		desired *resource
+		changed bool
 	}{
-		{"the read has the route", localRouteXML + igwRouteXML, false},
-		{"the read does not have the route yet", localRouteXML, true},
+		{"no routes", routeTable(), false},
+		{"only the local route", routeTable(localRoute), false},
+		{"a route", routeTable(igwRoute), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rm := stubEC2(t, tc.routes)
-			desired := routeTable(igwRoute())
-			desired.ko.Status = svcapitypes.RouteTableStatus{}
-			created, err := rm.sdkCreate(context.Background(), desired)
+			rm := stubEC2(t)
+			created, err := rm.sdkCreate(context.Background(), tc.desired)
 			require.NoError(t, err)
 			observed, err := rm.sdkFind(context.Background(), created)
 			require.NoError(t, err)
-			assertWaitsForRoutes(t, observed, tc.waits)
+			assertRoutesChanged(t, observed, tc.changed)
 		})
 	}
-	t.Run("no routes", func(t *testing.T) {
-		created, err := stubEC2(t, localRouteXML).sdkCreate(context.Background(), routeTable())
-		require.NoError(t, err)
-		assertWaitsForRoutes(t, created, false)
-	})
 }
 
-func TestUpdate_WaitsForRoutes(t *testing.T) {
+func TestUpdate_NotSyncedAfterRoutesChange(t *testing.T) {
+	igwRoute := &svcapitypes.CreateRouteInput{DestinationCIDRBlock: aws.String("0.0.0.0/0"), GatewayID: aws.String("igw-1")}
+	// The route that a gateway VPC endpoint adds. The spec does not have it, so
+	// the delta always does.
+	awsRoute := &svcapitypes.CreateRouteInput{DestinationPrefixListID: aws.String("pl-aws"), VPCEndpointID: aws.String("vpce-1")}
 	for _, tc := range []struct {
 		name            string
 		desired, latest *resource
-		routes          string
-		waits           bool
+		changed         bool
 	}{
-		{"added", routeTable(igwRoute()), routeTable(), localRouteXML + igwRouteXML, false},
-		{"added, not in the read yet", routeTable(igwRoute()), routeTable(), localRouteXML, true},
-		{"deleted", routeTable(), routeTable(igwRoute()), localRouteXML, false},
-		{"deleted, still in the read", routeTable(), routeTable(igwRoute()), localRouteXML + igwRouteXML, true},
+		{"added", routeTable(igwRoute), routeTable(), true},
+		{"deleted", routeTable(), routeTable(igwRoute), true},
+		{"only a route that AWS manages", routeTable(igwRoute), routeTable(igwRoute, awsRoute), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			delta := ackcompare.NewDelta()
 			customPreCompare(delta, tc.desired, tc.latest)
 			require.True(t, delta.DifferentAt("Spec.Routes"))
-			updated, err := stubEC2(t, tc.routes).customUpdateRouteTable(
+			updated, err := stubEC2(t).customUpdateRouteTable(
 				context.Background(), tc.desired, tc.latest, delta,
 			)
 			require.NoError(t, err)
-			assertWaitsForRoutes(t, updated, tc.waits)
-			assert.Nil(t, ackcondition.Synced(tc.desired), "desired must not be changed")
+			assertRoutesChanged(t, updated, tc.changed)
 		})
 	}
 }
 
-// A route that is missing for another reason than a change just made, such as
-// drift, does not set the condition.
-func TestFind_DoesNotWaitWithoutAChange(t *testing.T) {
-	observed, err := stubEC2(t, localRouteXML).sdkFind(context.Background(), routeTable(igwRoute()))
-	require.NoError(t, err)
-	assertWaitsForRoutes(t, observed, false)
-}
-
-func TestRoutesMatchStatus(t *testing.T) {
-	type (
-		spec   = svcapitypes.CreateRouteInput
-		status = svcapitypes.Route
-	)
-	created := aws.String("CreateRoute")
-	cidr := aws.String("10.1.0.0/16")
+func TestSameRoute(t *testing.T) {
+	type route = svcapitypes.CreateRouteInput
+	cidr, igw := aws.String("10.1.0.0/16"), aws.String("igw-1")
 	for _, tc := range []struct {
-		name     string
-		routes   []*spec
-		statuses []*status
-		want     bool
+		name            string
+		desired, latest *route
+		want            bool
 	}{
-		{"nothing", nil, nil, true},
-		{"only the local route", nil, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("local"), Origin: aws.String("CreateRouteTable")}}, true},
-		{"missing", []*spec{{DestinationCIDRBlock: cidr, GatewayID: aws.String("igw-1")}}, nil, false},
-		{"old target", []*spec{{DestinationCIDRBlock: cidr, NATGatewayID: aws.String("nat-1")}}, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("igw-1"), Origin: created}}, false},
-		{"not canonical CIDR block", []*spec{{DestinationCIDRBlock: aws.String("10.1.2.3/16"), GatewayID: aws.String("igw-1")}}, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("igw-1"), Origin: created}}, true},
-		{"not canonical IPv6 CIDR block", []*spec{{DestinationIPv6CIDRBlock: aws.String("2001:DB8:0::/48"), EgressOnlyInternetGatewayID: aws.String("eigw-1")}}, []*status{{DestinationIPv6CIDRBlock: aws.String("2001:db8::/48"), EgressOnlyInternetGatewayID: aws.String("eigw-1"), Origin: created}}, true},
-		{"VPC endpoint", []*spec{{DestinationCIDRBlock: cidr, VPCEndpointID: aws.String("vpce-1")}}, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("vpce-1"), Origin: created}}, true},
-		{"instance", []*spec{{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1")}}, []*status{{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1"), NetworkInterfaceID: aws.String("eni-1"), Origin: created}}, true},
-		{"prefix lists", []*spec{{DestinationPrefixListID: aws.String("pl-1"), GatewayID: aws.String("igw-1")}}, []*status{{DestinationPrefixListID: aws.String("pl-2"), GatewayID: aws.String("vpce-1"), Origin: created}}, true},
-		{"propagated route", nil, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("vgw-1"), Origin: aws.String("EnableVgwRoutePropagation")}}, true},
-		{"deleted route", nil, []*status{{DestinationCIDRBlock: cidr, GatewayID: aws.String("igw-1"), Origin: created}}, false},
+		{"equal", &route{DestinationCIDRBlock: cidr, GatewayID: igw}, &route{DestinationCIDRBlock: cidr, GatewayID: igw}, true},
+		{"other target", &route{DestinationCIDRBlock: cidr, GatewayID: igw}, &route{DestinationCIDRBlock: cidr, NATGatewayID: aws.String("nat-1")}, false},
+		{"not canonical CIDR block", &route{DestinationCIDRBlock: aws.String("10.1.2.3/16"), GatewayID: igw}, &route{DestinationCIDRBlock: cidr, GatewayID: igw}, true},
+		{"other prefix length", &route{DestinationCIDRBlock: aws.String("10.1.0.0/17"), GatewayID: igw}, &route{DestinationCIDRBlock: cidr, GatewayID: igw}, false},
+		{"not canonical IPv6 CIDR block", &route{DestinationIPv6CIDRBlock: aws.String("2001:DB8:0::1/48"), GatewayID: igw}, &route{DestinationIPv6CIDRBlock: aws.String("2001:db8::/48"), GatewayID: igw}, true},
+		{"to an instance", &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1")}, &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1"), NetworkInterfaceID: aws.String("eni-1")}, true},
+		{"to another instance", &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1")}, &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-2"), NetworkInterfaceID: aws.String("eni-2")}, false},
+		{"to a network interface", &route{DestinationCIDRBlock: cidr, NetworkInterfaceID: aws.String("eni-1")}, &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1"), NetworkInterfaceID: aws.String("eni-1")}, true},
+		{"from an instance to a gateway", &route{DestinationCIDRBlock: cidr, GatewayID: igw}, &route{DestinationCIDRBlock: cidr, InstanceID: aws.String("i-1"), NetworkInterfaceID: aws.String("eni-1")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, routesMatchStatus(tc.routes, tc.statuses))
+			assert.Equal(t, tc.want, sameRoute(tc.desired, tc.latest))
 		})
 	}
 }

@@ -8,10 +8,13 @@
 		//desired routes are overwritten by RouteTable's default route
 		ko.Spec.Routes = append(ko.Spec.Routes, desired.ko.Spec.Routes...)
 		copy := ko.DeepCopy()
-		if err := rm.createRoutes(ctx, &resource{copy}); err != nil {
+		changed, err := rm.createRoutes(ctx, &resource{copy})
+		if err != nil {
 			return nil, err
 		}
-		expectRoutesInStatus(&resource{ko})
+		if changed {
+			setRoutesChanged(&resource{ko})
+		}
 	}
 
 	if tagsEqual(desired.ko.Spec.Tags, ko.Spec.Tags) {
