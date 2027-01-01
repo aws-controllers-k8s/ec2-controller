@@ -36,9 +36,10 @@ func TestTerminalAWSError(t *testing.T) {
 	for code, want := range map[string]bool{
 		// Codes AWS returns for invalid CreateTransitGateway and
 		// ModifyTransitGateway input
-		"InvalidParameterValue":       true,
-		"InvalidParameterCombination": true,
-		// Codes that can succeed on a retry
+		"InvalidParameterValue": true,
+		// Codes that can succeed on a retry. InvalidParameterCombination
+		// can clear once the option is fixed outside ACK.
+		"InvalidParameterCombination":      false,
 		"IncorrectState":                   false,
 		"RequestLimitExceeded":             false,
 		"InvalidTransitGatewayID.NotFound": false,
@@ -54,7 +55,7 @@ func TestTerminalAWSError(t *testing.T) {
 	assert.False(t, rm.terminalAWSError(errors.New("not an API error")))
 }
 
-// An update AWS rejects as invalid is Terminal, not retried.
+// An update AWS rejects with InvalidParameterValue is Terminal, not retried.
 func TestCustomUpdateTransitGateway_InvalidInputIsTerminal(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

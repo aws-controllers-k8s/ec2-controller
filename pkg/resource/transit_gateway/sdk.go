@@ -541,8 +541,7 @@ func (rm *resourceManager) terminalAWSError(err error) bool {
 		return false
 	}
 	switch terminalErr.ErrorCode() {
-	case "InvalidParameterValue",
-		"InvalidParameterCombination":
+	case "InvalidParameterValue":
 		return true
 	default:
 		return false
