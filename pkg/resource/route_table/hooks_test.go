@@ -158,6 +158,8 @@ func assertRoutesChanged(t *testing.T, r *resource, changed bool) {
 	}
 	require.NotNil(t, synced)
 	assert.Equal(t, corev1.ConditionFalse, synced.Status)
+	require.NotNil(t, synced.Reason)
+	assert.Equal(t, "RoutesChanged", *synced.Reason)
 	assert.Equal(t, routesChangedMessage, *synced.Message)
 }
 

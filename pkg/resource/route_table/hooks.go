@@ -31,9 +31,12 @@ import (
 
 const LocalRouteGateway = "local"
 
-// routesChangedMessage is the message of the ACK.ResourceSynced condition that
-// setRoutesChanged sets.
-var routesChangedMessage = "routes changed; waiting to read them back from AWS"
+// routesChangedReason and routesChangedMessage are the reason and the message of
+// the ACK.ResourceSynced condition that setRoutesChanged sets.
+var (
+	routesChangedReason  = "RoutesChanged"
+	routesChangedMessage = "routes changed; waiting to read them back from AWS"
+)
 
 // createRoutes creates the routes of r. It returns true if there were any to
 // create.
@@ -210,7 +213,7 @@ func (rm *resourceManager) addRoutesToStatus(
 // routes right after CreateRoute or DeleteRoute. A synced resource is read again
 // only after the resync period, 10 hours by default.
 func setRoutesChanged(r *resource) {
-	ackcondition.SetSynced(r, corev1.ConditionFalse, &routesChangedMessage, nil)
+	ackcondition.SetSynced(r, corev1.ConditionFalse, &routesChangedMessage, &routesChangedReason)
 }
 
 // tagsEqual aliases tags.Equal so the generated sdk.go hooks can call it
