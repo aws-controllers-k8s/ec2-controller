@@ -15,34 +15,46 @@ package route_table
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 
 	svcapitypes "github.com/aws-controllers-k8s/ec2-controller/apis/v1alpha1"
 	"github.com/aws-controllers-k8s/ec2-controller/pkg/tags"
 	ackcompare "github.com/aws-controllers-k8s/runtime/pkg/compare"
+	ackcondition "github.com/aws-controllers-k8s/runtime/pkg/condition"
 	ackrtlog "github.com/aws-controllers-k8s/runtime/pkg/runtime/log"
 	svcsdk "github.com/aws/aws-sdk-go-v2/service/ec2"
 	svcsdktypes "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/samber/lo"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const LocalRouteGateway = "local"
 
+// routesChangedReason and routesChangedMessage are the reason and the message of
+// the ACK.ResourceSynced condition that setRoutesChanged sets.
+var (
+	routesChangedReason  = "RoutesChanged"
+	routesChangedMessage = "routes changed; waiting to read them back from AWS"
+)
+
+// createRoutes creates the routes of r. It returns true if there were any to
+// create.
 func (rm *resourceManager) createRoutes(
 	ctx context.Context,
 	r *resource,
-) error {
-	if err := rm.syncRoutes(ctx, r, nil); err != nil {
-		return err
-	}
-	return nil
+) (changed bool, err error) {
+	return rm.syncRoutes(ctx, r, nil)
 }
 
+// syncRoutes creates and deletes routes so that the route table has those of
+// desired. It returns true if it created or deleted any: the delta can have only
+// routes that the controller does not manage, see excludeAWSRoute.
 func (rm *resourceManager) syncRoutes(
 	ctx context.Context,
 	desired *resource,
 	latest *resource,
-) (err error) {
+) (changed bool, err error) {
 	rlog := ackrtlog.FromContext(ctx)
 	exit := rlog.Trace("rm.syncRoutes")
 	defer func(err error) { exit(err) }(err)
@@ -51,14 +63,14 @@ func (rm *resourceManager) syncRoutes(
 		latest.ko.Spec.Routes = removeLocalRoute(latest.ko.Spec.Routes)
 		latest.ko.Spec.Routes, err = rm.excludeAWSRoute(ctx, latest.ko.Spec.Routes)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 	if desired != nil {
 		desired.ko.Spec.Routes = removeLocalRoute(desired.ko.Spec.Routes)
 		desired.ko.Spec.Routes, err = rm.excludeAWSRoute(ctx, desired.ko.Spec.Routes)
 		if err != nil {
-			return err
+			return false, err
 		}
 	}
 
@@ -78,17 +90,17 @@ func (rm *resourceManager) syncRoutes(
 	for _, route := range toDelete {
 		rlog.Debug("deleting route from route table")
 		if err = rm.deleteRoute(ctx, latest, *route); err != nil {
-			return err
+			return false, err
 		}
 	}
 	for _, route := range toAdd {
 		rlog.Debug("adding route to route table")
 		if err = rm.createRoute(ctx, desired, *route); err != nil {
-			return err
+			return false, err
 		}
 	}
 
-	return nil
+	return len(toAdd) > 0 || len(toDelete) > 0, nil
 }
 
 func (rm *resourceManager) createRoute(
@@ -155,14 +167,12 @@ func (rm *resourceManager) customUpdateRouteTable(
 	}
 
 	if delta.DifferentAt("Spec.Routes") {
-		if err := rm.syncRoutes(ctx, desired, latest); err != nil {
-			return nil, err
-		}
-		// A ReadOne call is made to refresh Status.RouteStatuses
-		// with the recently-updated data from the above `sync` call
-		updated, err = rm.sdkFind(ctx, desired)
+		changed, err := rm.syncRoutes(ctx, desired, latest)
 		if err != nil {
 			return nil, err
+		}
+		if changed {
+			setRoutesChanged(updated)
 		}
 	}
 
@@ -193,6 +203,17 @@ func (rm *resourceManager) addRoutesToStatus(
 		}
 		ko.Status.RouteStatuses = routesInStatus
 	}
+}
+
+// setRoutesChanged marks r, whose routes the controller has just changed, as not
+// synced, so that the runtime reads it from AWS again after
+// requeue.DefaultRequeueAfterDuration, 30 seconds.
+//
+// EC2 is eventually consistent: DescribeRouteTables may still return the old
+// routes right after CreateRoute or DeleteRoute. A synced resource is read again
+// only after the resync period, 10 hours by default.
+func setRoutesChanged(r *resource) {
+	ackcondition.SetSynced(r, corev1.ConditionFalse, &routesChangedMessage, &routesChangedReason)
 }
 
 // tagsEqual aliases tags.Equal so the generated sdk.go hooks can call it
@@ -239,7 +260,7 @@ func getRoutesDifference(desired, latest []*svcapitypes.CreateRouteInput) (toAdd
 	for _, routeA := range desired {
 		found := false
 		for idx, routeB := range toDelete {
-			if delta := compareCreateRouteInput(routeA, routeB); len(delta.Differences) == 0 {
+			if sameRoute(routeA, routeB) {
 				toDelete = remove(toDelete, idx)
 				found = true
 				break
@@ -251,6 +272,42 @@ func getRoutesDifference(desired, latest []*svcapitypes.CreateRouteInput) (toAdd
 	}
 
 	return toAdd, toDelete
+}
+
+// sameRoute returns true if latest, a route read from EC2, is the desired route.
+// A difference that EC2 makes itself does not count: it would never go away, and
+// the controller would delete and create the route in every reconciliation.
+func sameRoute(desired, latest *svcapitypes.CreateRouteInput) bool {
+	desired, latest = desired.DeepCopy(), latest.DeepCopy()
+	// EC2 returns the canonical form of a CIDR block: 10.0.0.0/24 for
+	// 10.0.0.1/24.
+	for _, route := range []*svcapitypes.CreateRouteInput{desired, latest} {
+		route.DestinationCIDRBlock = canonicalCIDR(route.DestinationCIDRBlock)
+		route.DestinationIPv6CIDRBlock = canonicalCIDR(route.DestinationIPv6CIDRBlock)
+	}
+	// EC2 returns both the instance and its network interface, whichever of
+	// them the route was created with.
+	if desired.InstanceID != nil && desired.NetworkInterfaceID == nil {
+		latest.NetworkInterfaceID = nil
+	}
+	if desired.NetworkInterfaceID != nil && desired.InstanceID == nil {
+		latest.InstanceID = nil
+	}
+	return len(compareCreateRouteInput(desired, latest).Differences) == 0
+}
+
+// canonicalCIDR returns the canonical form of cidr, or cidr itself if it is nil
+// or not a CIDR block.
+func canonicalCIDR(cidr *string) *string {
+	if cidr == nil {
+		return nil
+	}
+	prefix, err := netip.ParsePrefix(*cidr)
+	if err != nil {
+		return cidr
+	}
+	canonical := prefix.Masked().String()
+	return &canonical
 }
 
 // removeLocalRoute will filter out any routes that have a gateway ID that
