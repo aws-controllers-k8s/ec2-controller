@@ -1149,7 +1149,22 @@ resources:
     update_operation:
       custom_method_name: customUpdateSubnet
   TransitGateway:
+    exceptions:
+      # Invalid input. InvalidParameterCombination is left out: AWS returns
+      # it for enabling the default route table association or propagation
+      # once it's disabled, which can be fixed outside ACK, and a Terminal
+      # resource isn't reconciled again until its spec changes.
+      terminal_codes:
+        - InvalidParameterValue
     fields:
+      Options.MulticastSupport:
+        is_immutable: true
+      Options.TransitGatewayCIDRBlocks:
+        # Compared as prefixes in the delta_pre_compare hook
+        # (customPreCompare), since AWS returns an IPv6 block in its canonical
+        # form; the generated string comparison is skipped.
+        compare:
+          is_ignored: true
       Tags:
         from:
           operation: CreateTags
@@ -1161,6 +1176,8 @@ resources:
         print:
           name: ID
     hooks:
+      delta_pre_compare:
+        code: customPreCompare(delta, a, b)
       sdk_create_post_build_request:
         template_path: hooks/transit_gateway/sdk_create_post_build_request.go.tpl
       sdk_read_many_post_set_output:

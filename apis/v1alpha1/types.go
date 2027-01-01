@@ -6906,14 +6906,15 @@ type TransitGatewayPropagation struct {
 
 // Describes the options for a transit gateway.
 type TransitGatewayRequestOptions struct {
-	AmazonSideASN                *int64    `json:"amazonSideASN,omitempty"`
-	AutoAcceptSharedAttachments  *string   `json:"autoAcceptSharedAttachments,omitempty"`
-	DefaultRouteTableAssociation *string   `json:"defaultRouteTableAssociation,omitempty"`
-	DefaultRouteTablePropagation *string   `json:"defaultRouteTablePropagation,omitempty"`
-	DNSSupport                   *string   `json:"dnsSupport,omitempty"`
-	MulticastSupport             *string   `json:"multicastSupport,omitempty"`
-	TransitGatewayCIDRBlocks     []*string `json:"transitGatewayCIDRBlocks,omitempty"`
-	VPNECMPSupport               *string   `json:"vpnECMPSupport,omitempty"`
+	AmazonSideASN                *int64  `json:"amazonSideASN,omitempty"`
+	AutoAcceptSharedAttachments  *string `json:"autoAcceptSharedAttachments,omitempty"`
+	DefaultRouteTableAssociation *string `json:"defaultRouteTableAssociation,omitempty"`
+	DefaultRouteTablePropagation *string `json:"defaultRouteTablePropagation,omitempty"`
+	DNSSupport                   *string `json:"dnsSupport,omitempty"`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="Value is immutable once set"
+	MulticastSupport         *string   `json:"multicastSupport,omitempty"`
+	TransitGatewayCIDRBlocks []*string `json:"transitGatewayCIDRBlocks,omitempty"`
+	VPNECMPSupport           *string   `json:"vpnECMPSupport,omitempty"`
 }
 
 // Describes a route for a transit gateway route table.

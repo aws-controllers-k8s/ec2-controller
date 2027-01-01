@@ -14,6 +14,8 @@ spec:
     defaultRouteTablePropagation: enable
     dnsSupport: enable
     multicastSupport: disable
+    transitGatewayCIDRBlocks:
+      - 10.250.0.0/24
     vpnECMPSupport: enable
   tags:
     - key: initialtagkey

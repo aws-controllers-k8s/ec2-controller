@@ -11,19 +11,25 @@ create:
     dnsSupport: enable
     vpnECMPSupport: enable
     multicastSupport: disable
+    transitGatewayCIDRBlocks:
+    - 10.250.0.0/24
   tags:
   - key: initialtagkey
     value: initialtagvalue
 # ModifyTransitGateway changes the description and the options below. It can't
-# change multicastSupport, so that's left as it is.
+# change multicastSupport, so that's left as it is. Replacing the CIDR block
+# removes one block and adds another in the same call.
 updates:
 - description: Changed by a generated ACK Chainsaw test
   options:
+    amazonSideASN: 64514
     autoAcceptSharedAttachments: enable
     defaultRouteTableAssociation: disable
     defaultRouteTablePropagation: disable
     dnsSupport: disable
     vpnECMPSupport: disable
+    transitGatewayCIDRBlocks:
+    - 10.250.1.0/24
   tags:
   - key: updatedtagkey
     value: updatedtagvalue
@@ -35,15 +41,12 @@ variants:
     tags:
     - key: initialtagkey
       value: initialtagvalue
-# No invalid spec: generator.yaml declares no terminal codes for TransitGateway.
+# Nothing is created: AWS rejects the ASN before it creates the gateway
+invalid:
+  spec:
+    options:
+      amazonSideASN: 1
+  message: "InvalidParameterValue: Value (1) for parameter amazonSideAsn is invalid."
 # No notFoundCode: a deleted transit gateway stays in DescribeTransitGateways,
 # in the deleted state, for a while after deletion.
 deleted: "TransitGateways[0].State == 'deleted'"
-
-# Held back until the controller bugs the tests found are fixed, and the
-# create-only fields are marked is_immutable in generator.yaml. Drop an entry
-# to run it again.
-skip:
-  updates:
-    description: "never updated: the update syncs only tags (aws-controllers-k8s/community#3199)"
-    options: "never updated: the update syncs only tags (aws-controllers-k8s/community#3199)"
